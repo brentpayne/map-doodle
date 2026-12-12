@@ -1,6 +1,7 @@
-// App-shell cache only. Map tiles and search always go to the network (OSM policy:
+// App-shell cache only. Files are fetched with ?v=VERSION so CDN caches in front of the site
+// (e.g. Cloudflare, 4 h) can never hand us a mix of old and new files. Map tiles and search always go to the network (OSM policy:
 // no prefetching or offline tile packs); the browser's HTTP cache handles them.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `map-doodle-${VERSION}`;
 const SHELL = [
   './',
@@ -14,7 +15,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(`${u}${u.includes('?') ? '&' : '?'}v=${VERSION}`, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
