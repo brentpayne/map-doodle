@@ -72,7 +72,7 @@ export class GestureController {
       d.len += Math.hypot(e.x - d.lx, e.y - d.ly);
       d.lx = e.x; d.ly = e.y;
       d.maxDist = Math.max(d.maxDist, Math.hypot(e.x - d.x0, e.y - d.y0));
-      this.h.drawMove({ x: e.x, y: e.y });
+      this.h.drawMove({ x: e.x, y: e.y, pressure: e.pressure });
       return;
     }
     const p = this.pointers.get(e.id);
@@ -109,7 +109,7 @@ export class GestureController {
 
   startDraw(e) {
     this.drawing = { id: e.id, pointerType: e.pointerType, t0: e.t, len: 0, x0: e.x, y0: e.y, lx: e.x, ly: e.y, maxDist: 0 };
-    this.h.drawStart({ x: e.x, y: e.y, pointerType: e.pointerType });
+    this.h.drawStart({ x: e.x, y: e.y, pointerType: e.pointerType, pressure: e.pressure });
   }
 
   isYoungOrShort(d, t) {

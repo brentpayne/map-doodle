@@ -13,6 +13,7 @@ export class Gallery {
     header.append(
       el('h1', {}, 'My maps'),
       el('div', { class: 'spacer' }),
+      btn('lock', 'Parent', { class: 'btn wide', 'data-act': 'parent', onclick: () => this.parentLock() }),
       btn('download', 'Back up', { class: 'btn wide', 'data-act': 'backup', onclick: () => this.backup() }),
       btn('upload', 'Restore', { class: 'btn wide', 'data-act': 'restore', onclick: () => this.fileInput.click() }),
     );
@@ -42,6 +43,8 @@ export class Gallery {
       const actions = el('div', { class: 'actions' });
       actions.append(
         btn('edit', 'Rename', { 'data-act': 'rename', onclick: () => this.rename(m) }),
+        btn('copy', 'Copy', { 'data-act': 'copy', onclick: () => this.copy(m) }),
+        btn('send', 'Send', { 'data-act': 'send', onclick: () => this.send(m) }),
         btn('trash', 'Delete', { 'data-act': 'delete', onclick: () => this.remove(m) }),
       );
       card.append(open, actions);
@@ -59,7 +62,60 @@ export class Gallery {
     this.render();
   }
 
+  async copy(m) {
+    const doc = await store.getMap(m.id);
+    if (!doc) return;
+    const now = Date.now();
+    const copy = { ...doc, id: newId('m'), name: `${doc.name} copy`.slice(0, 40), createdAt: now, updatedAt: now, items: JSON.parse(JSON.stringify(doc.items)) };
+    await store.putMap(copy);
+    await this.render();
+    toast(`Made “${copy.name}”.`);
+  }
+
+  /** Send one map to another device (AirDrop, Messages, Files…). They open it with Restore. */
+  async send(m) {
+    const doc = await store.getMap(m.id);
+    if (!doc) return;
+    const { thumb, ...rest } = doc;
+    const blob = new Blob([JSON.stringify({ app: 'map-doodle', version: 1, exportedAt: new Date().toISOString(), maps: [rest] })], { type: 'application/json' });
+    const filename = `${doc.name.replace(/[^\w\- ]+/g, '').trim() || 'map'}.mapdoodle.json`;
+    if (await shareFile(blob, filename, doc.name)) return;
+    const url = URL.createObjectURL(blob);
+    const extra = el('div', { class: 'preview' });
+    extra.append(el('a', { href: url, download: filename, class: 'big primary', 'data-act': 'send-link' }, 'Save map file'));
+    await infoDialog({ title: `Send “${doc.name}”`, message: 'Save the file, send it to the other iPad, then tap Restore there and pick the file.', extra, ok: 'Done' });
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  /** Parent lock: when a PIN is set, deleting a map needs it. */
+  async parentLock() {
+    const pin = await store.getMeta('parentPin');
+    if (!pin) {
+      const a = await promptDialog({ title: 'Set a parent PIN', message: 'Choose 4 digits. Deleting a map will need this PIN.', ok: 'Lock', numeric: true, secret: true, maxLength: 4 });
+      if (!a) return;
+      if (!/^\d{4}$/.test(a)) { toast('The PIN must be 4 digits.'); return; }
+      await store.setMeta('parentPin', a);
+      toast('Locked. Deleting maps now needs the PIN.');
+      return;
+    }
+    const b = await promptDialog({ title: 'Remove the parent lock?', message: 'Enter the PIN to unlock.', ok: 'Unlock', numeric: true, secret: true, maxLength: 4 });
+    if (!b) return;
+    if (b !== pin) { toast('That PIN isn’t right.'); return; }
+    await store.setMeta('parentPin', null);
+    toast('Unlocked.');
+  }
+
+  async checkPin() {
+    const pin = await store.getMeta('parentPin');
+    if (!pin) return true;
+    const b = await promptDialog({ title: 'Parent PIN needed', message: 'Ask a grown-up to enter the PIN.', ok: 'OK', numeric: true, secret: true, maxLength: 4 });
+    if (b === pin) return true;
+    if (b) toast('That PIN isn’t right.');
+    return false;
+  }
+
   async remove(m) {
+    if (!(await this.checkPin())) return;
     const yes = await confirmDialog({ title: `Delete “${m.name}”?`, message: 'This can’t be undone.', yes: 'Delete it', no: 'Keep it' });
     if (!yes) return;
     await store.deleteMap(m.id);
@@ -93,7 +149,7 @@ export class Gallery {
     let data;
     try { data = JSON.parse(await file.text()); } catch { data = null; }
     if (!data || data.app !== 'map-doodle' || !Array.isArray(data.maps)) {
-      await infoDialog({ title: 'That file isn’t a Map Doodle backup', message: 'Pick a file whose name starts with “map-doodle-backup”.' });
+      await infoDialog({ title: 'That file isn’t a Map Doodle backup', message: 'Pick a backup file (map-doodle-backup…) or a sent map (….mapdoodle.json).' });
       return;
     }
     const existing = new Set((await store.listMaps()).map((m) => m.id));
@@ -114,6 +170,8 @@ const isLL = (a) => Array.isArray(a) && a.length === 2 && Number.isFinite(a[0]) 
 function validItem(i) {
   if (!i || typeof i.id !== 'string') return false;
   if (i.t === 'sticker') return typeof i.emoji === 'string' && Number.isFinite(i.size) && isLL(i.at);
+  if (i.t === 'text') return typeof i.text === 'string' && typeof i.color === 'string' && Number.isFinite(i.size) && isLL(i.at);
+  if (i.pr && !(Array.isArray(i.pr) && i.pr.length === (i.pts || []).length)) delete i.pr;
   return i.t === 'stroke' && typeof i.color === 'string' && Number.isFinite(i.width) && Array.isArray(i.pts) && i.pts.length > 0 && i.pts.every(isLL);
 }
 

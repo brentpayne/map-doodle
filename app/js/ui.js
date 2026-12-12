@@ -17,6 +17,18 @@ const P = {
   close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  highlighter: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+  text: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
+  line: '<line x1="4" y1="20" x2="20" y2="4"/>',
+  arrow: '<line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/>',
+  box: '<rect x="4" y="5" width="16" height="14" rx="1"/>',
+  circle: '<circle cx="12" cy="12" r="8"/>',
+  ruler: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="m9 20 3-6 3 3v5"/><path d="M8 11l3-3 3 2 3 1"/><path d="M11 8l-1 6"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
 };
 
@@ -78,11 +90,15 @@ export function confirmDialog({ title, message = '', yes, no }) {
   });
 }
 
-export function promptDialog({ title, value = '', ok = 'OK', cancel = 'Cancel', maxLength = 40 }) {
+export function promptDialog({ title, message = '', value = '', ok = 'OK', cancel = 'Cancel', maxLength = 40, numeric = false, secret = false }) {
   return modal((box, done) => {
     box.append(el('h2', {}, escapeHtml(title)));
+    if (message) box.append(el('p', {}, escapeHtml(message)));
     const form = el('form');
-    const input = el('input', { type: 'text', value, maxlength: String(maxLength), 'data-autofocus': true, autocomplete: 'off', enterkeyhint: 'done' });
+    const input = el('input', {
+      type: secret ? 'password' : 'text', value, maxlength: String(maxLength), 'data-autofocus': true, autocomplete: 'off', enterkeyhint: 'done',
+      inputmode: numeric ? 'numeric' : null, pattern: numeric ? '[0-9]*' : null,
+    });
     form.append(input);
     const row = el('div', { class: 'row' });
     row.append(

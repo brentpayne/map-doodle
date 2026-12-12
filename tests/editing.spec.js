@@ -49,6 +49,7 @@ test.describe('editing', () => {
 
   test('stickers: pick from the popover and tap to place', async ({ page }) => {
     await setTool(page, 'sticker'); // opens the picker
+    await page.click('[data-set="Nature"]');
     await page.click('[data-stamp="🌲"]');
     await pt(page, 'down', 1, 400, 300);
     await pt(page, 'up', 1, 400, 300);

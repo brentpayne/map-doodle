@@ -40,7 +40,29 @@ export const PALETTE = [
 
 export const WIDTHS = [4, 8, 16];
 
-export const STICKERS = ['🏠', '⭐', '❤️', '🚩', '🌲', '🚗', '❌', '📍', '⛺', '🐾', '💎', '🙂'];
+export const STAMP_SETS = [
+  { name: 'Signs', icon: '⭐', stamps: ['⭐', '❤️', '🚩', '📍', '✅', '❗', '❓', '⚠️', '🔥', '💤', '🎉', '🙂'] },
+  { name: 'Places', icon: '🏠', stamps: ['🏠', '🏫', '🏥', '🏪', '🏰', '⛪', '🏟️', '🏕️', '⛺', '🗼', '🌉', '🏖️'] },
+  { name: 'Nature', icon: '🌲', stamps: ['🌲', '🌳', '🌴', '🌵', '🌻', '🍄', '⛰️', '🌋', '🌊', '☀️', '🌈', '❄️'] },
+  { name: 'Animals', icon: '🐾', stamps: ['🐶', '🐱', '🐴', '🐄', '🐻', '🦊', '🦌', '🐿️', '🦅', '🐟', '🐍', '🐾'] },
+  { name: 'Travel', icon: '🚗', stamps: ['🚗', '🚌', '🚲', '🚂', '✈️', '🚁', '⛵', '🚀', '🚦', '⛽', '🅿️', '🚧'] },
+  { name: 'Treasure', icon: '💎', stamps: ['❌', '💎', '🗝️', '🏴‍☠️', '⚓', '🧭', '🪙', '📦', '💰', '🗺️', '🔦', '⛏️'] },
+];
+export const STICKERS = STAMP_SETS.flatMap((s) => s.stamps);
+
+export const SHAPES = [
+  { id: 'line', label: 'Line' },
+  { id: 'arrow', label: 'Arrow' },
+  { id: 'box', label: 'Box' },
+  { id: 'circle', label: 'Circle' },
+];
+
+// Text label size per width choice (Thin / Medium / Thick).
+export const TEXT_SIZES = { 4: 18, 8: 24, 16: 34 };
+
+// GPS trail recording
+export const TRAIL_MIN_STEP_M = 5;
+export const TRAIL_MAX_ACCURACY_M = 50;
 export const STICKER_SIZE = 40;
 
 export const DEFAULT_VIEW = { lat: 39.5, lng: -98.35, zoom: 4 }; // whole USA

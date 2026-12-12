@@ -1,5 +1,6 @@
 // Composite the current map view + drawing into a PNG (design §5 "Share picture").
 import { LAYERS } from './config.js';
+import { paintStroke, haloColor } from './ink.js';
 
 /**
  * Returns { canvas, tainted, missingTiles }.
@@ -40,7 +41,7 @@ export function composeView(mapView, items, { scale = window.devicePixelRatio ||
     noTiles = drawn === 0;
   }
 
-  drawItems(ctx, map, items);
+  drawItems(ctx, map, items, { halo: withTiles && mapView.base === 'satellite' });
 
   // Attribution, burned in bottom-right.
   const text = withTiles ? (LAYERS[mapView.base] || LAYERS.street).exportAttribution : 'Map Doodle';
@@ -57,33 +58,40 @@ export function composeView(mapView, items, { scale = window.devicePixelRatio ||
   return { canvas, tainted, missingTiles, noTiles };
 }
 
-export function drawItems(ctx, map, items) {
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+export function drawItems(ctx, map, items, { halo = false } = {}) {
   for (const item of items) {
     if (item.t === 'sticker') {
       const p = map.latLngToContainerPoint(item.at);
+      ctx.save();
       ctx.font = `${Math.round(item.size * 0.85)}px -apple-system, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(item.emoji, p.x, p.y);
-      ctx.textAlign = 'start';
+      ctx.restore();
       continue;
     }
-    const pts = item.pts.map((ll) => map.latLngToContainerPoint(ll));
-    ctx.strokeStyle = item.color;
-    ctx.fillStyle = item.color;
-    ctx.lineWidth = item.width;
-    if (pts.length === 1) {
-      ctx.beginPath();
-      ctx.arc(pts[0].x, pts[0].y, item.width / 2, 0, Math.PI * 2);
-      ctx.fill();
+    if (item.t === 'text') {
+      const p = map.latLngToContainerPoint(item.at);
+      ctx.save();
+      ctx.font = `700 ${item.size}px -apple-system, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(3, item.size / 5);
+      ctx.strokeStyle = haloColor(item.color);
+      ctx.strokeText(item.text, p.x, p.y);
+      ctx.fillStyle = item.color;
+      ctx.fillText(item.text, p.x, p.y);
+      ctx.restore();
       continue;
     }
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.stroke();
+    const origin = map.getPixelOrigin();
+    const offset = map.layerPointToContainerPoint([0, 0]);
+    const pts = item.pts.map((ll) => {
+      const q = map.project(ll).subtract(origin);
+      return { x: q.x + offset.x, y: q.y + offset.y };
+    });
+    paintStroke(ctx, pts, item, { halo });
   }
 }
 

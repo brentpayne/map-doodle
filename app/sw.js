@@ -1,6 +1,6 @@
 // App-shell cache only. Map tiles and search always go to the network (OSM policy:
 // no prefetching or offline tile packs); the browser's HTTP cache handles them.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `map-doodle-${VERSION}`;
 const SHELL = [
   './',
@@ -8,7 +8,7 @@ const SHELL = [
   'manifest.webmanifest',
   'css/app.css',
   'js/main.js', 'js/config.js', 'js/editor.js', 'js/gallery.js', 'js/gestures.js', 'js/history.js',
-  'js/mapview.js', 'js/drawing.js', 'js/store.js', 'js/exporter.js', 'js/search.js', 'js/ui.js',
+  'js/mapview.js', 'js/drawing.js', 'js/store.js', 'js/exporter.js', 'js/search.js', 'js/ui.js', 'js/ink.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

@@ -189,7 +189,7 @@ test.describe('review fixes', () => {
   });
 });
 
-test('a pinch whose fingers lift one at a time settles without a late jump', async ({ page }) => {
+test('a pinch whose fingers lift one at a time glides to a whole zoom without jumping', async ({ page }) => {
   await openApp(page);
   await setTool(page, 'pen');
   await pt(page, 'down', 1, 400, 400);
@@ -197,16 +197,15 @@ test('a pinch whose fingers lift one at a time settles without a late jump', asy
   for (let i = 1; i <= 6; i++) { await pt(page, 'move', 1, 400 - i * 7, 400); await pt(page, 'move', 2, 500 + i * 7, 400); await sleep(16); }
   await pt(page, 'up', 2, 542, 400); // fractional zoom right now
   for (let i = 1; i <= 5; i++) { await pt(page, 'move', 1, 358 + i * 10, 400 + i * 10); await sleep(16); }
-  await pt(page, 'up', 1, 408, 450);
   await sleep(50);
-  const a = await state(page);
-  await sleep(500);
-  const b = await state(page);
-  expect(Number.isInteger(b.zoom)).toBe(true);
-  expect(b.zoom).toBe(a.zoom);
-  expect(b.center.lat).toBeCloseTo(a.center.lat, 6);
-  expect(b.center.lng).toBeCloseTo(a.center.lng, 6);
-  expect(b.items).toHaveLength(0);
+  const under = await page.evaluate(() => { const l = window.__md.map.containerPointToLatLng([408, 450]); return [l.lat, l.lng]; });
+  await pt(page, 'up', 1, 408, 450);
+  await sleep(700);
+  const s = await state(page);
+  expect(Number.isInteger(s.zoom)).toBe(true);
+  const p = await screenPos(page, under);
+  expect(Math.hypot(p.x - 408, p.y - 450)).toBeLessThan(4); // the point under the finger stays under it
+  expect(s.items).toHaveLength(0);
 });
 
 test('a failed save is retried even after leaving the map', async ({ page }) => {

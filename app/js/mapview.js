@@ -72,6 +72,7 @@ export class MapView {
     g.d0 = points.length >= 2 ? spread(points) : 0;
     g.last = c;
     g.zoom = g.z0;
+    g.samples = [{ x: c.x, y: c.y, t: performance.now() }];
     this.gesture = g;
   }
 
@@ -92,6 +93,9 @@ export class MapView {
     const center = map.unproject(centerPx, zoom);
     g.last = c;
     g.zoom = zoom;
+    const now = performance.now();
+    g.samples.push({ x: c.x, y: c.y, t: now });
+    while (g.samples.length > 2 && now - g.samples[0].t > 100) g.samples.shift();
     if (!g.moved) {
       map._moveStart(zoom !== map.getZoom(), false);
       g.moved = true;
@@ -123,14 +127,35 @@ export class MapView {
     map._move(map.unproject(centerPx, zoom), zoom, { pinch: true, round: false });
     map._moveEnd(true);
     const snapped = Math.round(zoom);
-    if (Math.abs(snapped - zoom) > 1e-6) {
-      map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: false });
+    if (Math.abs(snapped - zoom) > 0.02) {
+      // A real pinch: glide to the nearest whole zoom level around the fingers.
+      map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: true });
+      return;
     }
+    if (snapped !== zoom) map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: false });
+    this.fling(g);
+  }
+
+  /** Momentum after a quick pan. */
+  fling(g) {
+    const s = g.samples;
+    if (!s || s.length < 2) return;
+    const a = s[0], b = s[s.length - 1];
+    const dt = b.t - a.t;
+    if (dt <= 0 || performance.now() - b.t > 60) return; // finger stopped before lifting
+    const vx = ((b.x - a.x) / dt) * 1000, vy = ((b.y - a.y) / dt) * 1000; // px/s
+    const speed = Math.hypot(vx, vy);
+    if (speed < 250) return;
+    const limited = Math.min(speed, 4000);
+    const k = limited / speed;
+    const dur = Math.min(1.2, Math.max(0.25, limited / 3000));
+    this.map.panBy([-vx * k * dur * 0.35, -vy * k * dur * 0.35], { animate: true, duration: dur, easeLinearity: 0.2, noMoveStart: true });
   }
 
   /** Stop any animation without starting Leaflet's animated zoom snap. */
   halt() {
     const m = this.map;
+    if (m._animatingZoom) m._onZoomTransitionEnd(); // finish a zoom glide instantly
     if (m.getZoom() % 1) m.setView(m.getCenter(), m.getZoom(), { animate: false });
     else m.stop();
   }
