@@ -1,0 +1,5 @@
+node_modules/
+.pw-browsers/
+test-results/
+playwright-report/
+.DS_Store

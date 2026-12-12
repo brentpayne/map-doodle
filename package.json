@@ -1,0 +1,13 @@
+{
+  "name": "map-doodle",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "serve": "http-server app -p 8765 -c-1 --silent",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "http-server": "14.1.1"
+  }
+}

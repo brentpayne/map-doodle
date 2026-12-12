@@ -1,0 +1,123 @@
+// The "Maps" screen: thumbnails, new/open/rename/delete, back up and restore.
+import { store, newId } from './store.js';
+import { el, btn, icon, escapeHtml, confirmDialog, promptDialog, toast, infoDialog } from './ui.js';
+import { shareFile } from './exporter.js';
+
+export class Gallery {
+  constructor(root, { onOpen, onNew }) {
+    this.root = root;
+    this.onOpen = onOpen;
+    this.onNew = onNew;
+    this.urls = [];
+    const header = el('header', { class: 'topbar' });
+    header.append(
+      el('h1', {}, 'My maps'),
+      el('div', { class: 'spacer' }),
+      btn('download', 'Back up', { class: 'btn wide', 'data-act': 'backup', onclick: () => this.backup() }),
+      btn('upload', 'Restore', { class: 'btn wide', 'data-act': 'restore', onclick: () => this.fileInput.click() }),
+    );
+    this.fileInput = el('input', { type: 'file', accept: 'application/json,.json', hidden: true });
+    this.fileInput.addEventListener('change', () => this.restore());
+    this.grid = el('div', { class: 'grid' });
+    root.append(header, this.grid, this.fileInput);
+  }
+
+  async render() {
+    for (const u of this.urls) URL.revokeObjectURL(u);
+    this.urls = [];
+    const token = (this.renderToken = (this.renderToken || 0) + 1);
+    const maps = await store.listMaps();
+    if (token !== this.renderToken) return; // a newer render is in flight
+    this.grid.innerHTML = '';
+    this.grid.append(el('button', { type: 'button', class: 'card new', 'data-act': 'new', onclick: () => this.onNew() },
+      `${icon('plus')}<span>New map</span>`));
+    for (const m of maps) {
+      const card = el('div', { class: 'card', 'data-map': m.id });
+      let thumb = '<div class="thumb empty"></div>';
+      if (typeof m.thumb === 'string' && m.thumb.startsWith('data:image/')) {
+        thumb = `<img class="thumb" src="${m.thumb}" alt="">`;
+      }
+      const open = el('button', { type: 'button', class: 'open', 'aria-label': `Open ${m.name}`, onclick: () => this.onOpen(m.id) },
+        `${thumb}<span class="name">${escapeHtml(m.name)}</span><span class="date">${new Date(m.updatedAt).toLocaleDateString()}</span>`);
+      const actions = el('div', { class: 'actions' });
+      actions.append(
+        btn('edit', 'Rename', { 'data-act': 'rename', onclick: () => this.rename(m) }),
+        btn('trash', 'Delete', { 'data-act': 'delete', onclick: () => this.remove(m) }),
+      );
+      card.append(open, actions);
+      this.grid.append(card);
+    }
+  }
+
+  async rename(m) {
+    const name = await promptDialog({ title: 'Name this map', value: m.name, ok: 'Save' });
+    if (!name) return;
+    const doc = await store.getMap(m.id);
+    doc.name = name;
+    doc.updatedAt = Date.now();
+    await store.putMap(doc);
+    this.render();
+  }
+
+  async remove(m) {
+    const yes = await confirmDialog({ title: `Delete “${m.name}”?`, message: 'This can’t be undone.', yes: 'Delete it', no: 'Keep it' });
+    if (!yes) return;
+    await store.deleteMap(m.id);
+    if ((await store.getMeta('lastMapId')) === m.id) await store.setMeta('lastMapId', null);
+    this.render();
+  }
+
+  async backup() {
+    const maps = await store.listMaps();
+    if (!maps.length) { toast('No maps to back up yet.'); return; }
+    const data = {
+      app: 'map-doodle',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      maps: maps.map(({ thumb, ...rest }) => rest),
+    };
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const filename = `map-doodle-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (await shareFile(blob, filename, 'Map Doodle backup')) return;
+    const url = URL.createObjectURL(blob);
+    const extra = el('div', { class: 'preview' });
+    extra.append(el('a', { href: url, download: filename, class: 'big primary', 'data-act': 'backup-link' }, 'Save backup file'));
+    await infoDialog({ title: 'Back up your maps', message: 'Tap the button and keep the file somewhere safe (for example in Files or iCloud Drive). Use Restore to bring maps back.', extra, ok: 'Done' });
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async restore() {
+    const file = this.fileInput.files && this.fileInput.files[0];
+    this.fileInput.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { data = null; }
+    if (!data || data.app !== 'map-doodle' || !Array.isArray(data.maps)) {
+      await infoDialog({ title: 'That file isn’t a Map Doodle backup', message: 'Pick a file whose name starts with “map-doodle-backup”.' });
+      return;
+    }
+    const existing = new Set((await store.listMaps()).map((m) => m.id));
+    let count = 0;
+    for (const m of data.maps) {
+      if (!validMap(m)) continue;
+      const doc = { ...m, items: m.items.filter(validItem), base: m.base === 'satellite' ? 'satellite' : 'street', thumb: null };
+      if (existing.has(doc.id)) { doc.id = newId('m'); doc.name = `${m.name} (restored)`; }
+      await store.putMap(doc);
+      count++;
+    }
+    await this.render();
+    toast(count ? `Restored ${count} map${count === 1 ? '' : 's'}.` : 'No maps found in that file.');
+  }
+}
+
+const isLL = (a) => Array.isArray(a) && a.length === 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]);
+function validItem(i) {
+  if (!i || typeof i.id !== 'string') return false;
+  if (i.t === 'sticker') return typeof i.emoji === 'string' && Number.isFinite(i.size) && isLL(i.at);
+  return i.t === 'stroke' && typeof i.color === 'string' && Number.isFinite(i.width) && Array.isArray(i.pts) && i.pts.length > 0 && i.pts.every(isLL);
+}
+
+function validMap(m) {
+  return m && typeof m.id === 'string' && typeof m.name === 'string' && Array.isArray(m.items)
+    && m.view && Number.isFinite(m.view.lat) && Number.isFinite(m.view.lng) && Number.isFinite(m.view.zoom);
+}
