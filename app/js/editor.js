@@ -122,7 +122,7 @@ export class Editor {
     this.chips = el('div', { class: 'chips' });
     this.measureChip = el('div', { class: 'chip', hidden: true, 'data-chip': 'measure' });
     this.measureText = el('button', { type: 'button', class: 'chip-main', 'data-act': 'units', 'aria-label': 'Change units', onclick: () => this.toggleUnits() });
-    this.measureChip.append(icon('ruler'), this.measureText,
+    this.measureChip.append(el('span', { class: 'chip-ic' }, icon('ruler')), this.measureText,
       el('button', { type: 'button', class: 'btn icon-only flat', 'aria-label': 'Close measurement', 'data-act': 'measure-close', onclick: () => this.clearMeasure() }, icon('close')));
     this.walkChip = el('div', { class: 'chip rec', hidden: true, 'data-chip': 'walk' });
     this.walkText = el('span', { class: 'chip-main' });

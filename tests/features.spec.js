@@ -66,6 +66,8 @@ test.describe('v1.1 tools', () => {
       return m.distance(m.containerPointToLatLng([200, 300]), m.containerPointToLatLng([600, 300]));
     });
     await expect(page.locator('[data-chip="measure"]')).toBeVisible();
+    expect(await page.locator('[data-chip="measure"]').innerText()).not.toContain('<');
+    await expect(page.locator('[data-chip="measure"] .chip-ic svg')).toHaveCount(1);
     const txt = await page.locator('[data-act="units"]').textContent();
     expect((await state(page)).items).toHaveLength(0);
     // Check the number against the real distance in whichever unit is shown.
