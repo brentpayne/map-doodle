@@ -59,7 +59,9 @@ export function composeView(mapView, items, { scale = window.devicePixelRatio ||
 }
 
 export function drawItems(ctx, map, items, { halo = false } = {}) {
-  for (const item of items) {
+  // Same stacking as the screen: ink on the canvas, stamps and labels above it.
+  const ordered = [...items.filter((i) => i.t === 'stroke'), ...items.filter((i) => i.t !== 'stroke')];
+  for (const item of ordered) {
     if (item.t === 'sticker') {
       const p = map.latLngToContainerPoint(item.at);
       ctx.save();

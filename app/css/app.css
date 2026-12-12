@@ -272,3 +272,9 @@ input { -webkit-user-select: text; user-select: text; }
   .toast { background: rgba(242,242,247,.95); color: #1c1c1e; }
   .dialog input, .find-form input { background: var(--bg); color: var(--ink); }
 }
+
+/* Short landscape screens (iPad mini, iPad with keyboard bar): 3-column rail so nothing scrolls away. */
+@media (orientation: landscape) and (max-height: 800px) {
+  .group { grid-template-columns: repeat(3, 64px); }
+  .rail { gap: 8px; }
+}

@@ -246,3 +246,19 @@ If the parent wants the source private, use Cloudflare Pages (free account, `wra
 ## 12. Optional, later
 
 Apple Pencil pressure and tilt; highlighter (translucent) pen; white outline under strokes for legibility on satellite; shapes and arrows; text labels; distance measuring ("how far is school?"); GPS trail recording; backup and restore of a map as a file; sharing a map between devices; offline map areas (needs a provider that permits it, not OSM standard tiles); zoom-scaled strokes; duplicate map; more sticker sets; dark theme; parental notes or a lock on Delete.
+
+## 13. v1.1 (2026-12-12): optional improvements built
+Everything in §12 is built, except offline map areas, because OSM's tile policy forbids it; it needs a provider account. In more detail:
+- **Pencil pressure:** per-point `pr` array on strokes, painted segment by segment. Tilt is not used.
+- **Marker:** `hl` strokes at 40% opacity and 2.5× width.
+- **Satellite outlines:** a contrasting halo on every stroke when the base is satellite. It is automatic, with no toggle.
+- **Shapes:** line, arrow (`arrow` flag; the head is screen-constant), box and circle, stored as stroke points built in screen space.
+- **Text labels:** `t:"text"` items (`text`, `color`, `size`, `at`).
+- **Measure:** path length in miles/feet or km/m, which can be switched; it is not saved.
+- **Walk:** watchPosition, accuracy at most 50 m, steps at least 5 m, wake lock; commits a `dash` stroke with no simplification.
+- **Movement:** fling momentum, and an animated pinch snap.
+- **Gallery and stamps:** duplicate a map; six stamp sets.
+- **Send:** a single-map `.mapdoodle.json`, imported with Restore.
+- **Parent lock:** a 4-digit PIN in meta `parentPin` is required for Delete.
+- **Dark theme:** `prefers-color-scheme`.
+- **Rendering:** one `paintStroke` (`js/ink.js`) draws both the screen (`InkLine` canvas layer) and the exported PNG.

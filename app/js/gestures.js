@@ -89,7 +89,7 @@ export class GestureController {
       this.drawing = null;
       if (cancelled) {
         if (this.isYoungOrShort(d, e.t)) this.h.drawDiscard();
-        else this.h.drawEnd({ x: d.lx, y: d.ly, tap: false });
+        else this.h.drawEnd({ x: d.lx, y: d.ly, tap: false, interrupted: true });
       } else {
         this.h.drawEnd({ x: e.x, y: e.y, tap: d.maxDist < TAP_PX });
       }
@@ -120,7 +120,7 @@ export class GestureController {
     const d = this.drawing;
     this.drawing = null;
     if (this.isYoungOrShort(d, t)) this.h.drawDiscard();
-    else this.h.drawEnd({ x: d.lx, y: d.ly, tap: false });
+    else this.h.drawEnd({ x: d.lx, y: d.ly, tap: false, interrupted: true });
   }
 
   restartTransform() {
@@ -138,7 +138,7 @@ export class GestureController {
     if (this.drawing) {
       const d = this.drawing;
       this.drawing = null;
-      if (d.len >= DISCARD_PX) this.h.drawEnd({ x: d.lx, y: d.ly, tap: false });
+      if (d.len >= DISCARD_PX) this.h.drawEnd({ x: d.lx, y: d.ly, tap: false, interrupted: true });
       else this.h.drawDiscard();
     }
     if (this.transforming) { this.transforming = false; this.h.transformEnd(); }

@@ -178,6 +178,8 @@ test.describe('gallery extras', () => {
     await page.click('[data-act="parent"]');
     await page.fill('.dialog input', '1234');
     await page.click('.dialog [data-role="ok"]');
+    await page.fill('.dialog input', '1234');
+    await page.click('.dialog [data-role="ok"]');
     await page.locator('.card[data-map]').first().locator('[data-act="delete"]').click();
     await page.fill('.dialog input', '9999');
     await page.click('.dialog [data-role="ok"]');
@@ -200,4 +202,51 @@ test('dark theme follows the iPad setting @portrait', async ({ browser }, info) 
   expect(bg).toBe('rgb(44, 44, 46)');
   await page.screenshot({ path: `test-results/dark-${info.project.name}.png` });
   await ctx.close();
+});
+
+test.describe('v1.1 review fixes', () => {
+  test.beforeEach(async ({ page }) => { await openApp(page); });
+
+  test('restore rejects markup hidden in a crafted file', async ({ page }) => {
+    const fs = require('fs'), path = require('path');
+    const file = path.join(test.info().outputDir, 'evil.mapdoodle.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ app: 'map-doodle', version: 2, maps: [{ id: 'm_evil', name: 'Evil', updatedAt: 1, view: { lat: 0, lng: 0, zoom: 4 }, items: [
+      { id: 'a', t: 'sticker', emoji: '<img src=x onerror="window.__pwned=1">', size: 40, at: [0, 0] },
+      { id: 'b', t: 'text', text: 'hi', color: 'red;background:url(javascript:1)', size: 20, at: [0, 0] },
+      { id: 'c', t: 'text', text: '<b>ok</b>', color: '#e53935', size: 20, at: [0, 0] },
+    ] }] }));
+    await page.click('[data-act="maps"]');
+    await page.setInputFiles('.gallery input[type=file]', file);
+    await page.click('.card[data-map] .open[aria-label="Open Evil"]');
+    const s = await state(page);
+    expect(s.items.map((i) => i.id)).toEqual(['c']);
+    await expect(page.locator('.md-text')).toHaveText('<b>ok</b>'); // shown as text, not markup
+    expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  });
+
+  test('a Text drag that turns into a pinch does not open the label dialog', async ({ page }) => {
+    await setTool(page, 'text');
+    await pt(page, 'down', 1, 300, 300);
+    for (let i = 1; i <= 10; i++) { await pt(page, 'move', 1, 300 + i * 8, 300); await sleep(35); }
+    await pt(page, 'down', 2, 500, 400);
+    await pt(page, 'up', 2, 500, 400);
+    await pt(page, 'up', 1, 380, 300);
+    await sleep(100);
+    await expect(page.locator('.dialog')).toHaveCount(0);
+  });
+
+  test('a walk in progress is saved when the app goes to the background', async ({ page }) => {
+    await page.evaluate(() => {
+      navigator.geolocation.watchPosition = (ok) => {
+        [0, 1, 2, 3].forEach((i) => ok({ coords: { latitude: 40 + i * 0.0002, longitude: -100 + (i % 2) * 0.0003, accuracy: 10 } }));
+        return 1;
+      };
+      navigator.geolocation.clearWatch = () => {};
+    });
+    await page.click('[data-act="walk"]');
+    await page.evaluate(() => window.__md.editor.flushNow());
+    expect((await state(page)).items).toHaveLength(1);
+    expect(await page.evaluate(() => !!window.__md.editor.trail)).toBe(true); // still recording
+  });
 });

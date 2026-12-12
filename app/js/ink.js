@@ -114,13 +114,35 @@ export const InkLine = L.Polyline.extend({
     });
   },
   setHalo(on) { this.options.halo = on; if (this._map) this.redraw(); },
-  _updatePath() {
-    const r = this._renderer;
-    if (!r || !r._drawing || !this._map) return;
+  // Project once per view (like Leaflet does), unrounded for smooth lines on retina. Painting then uses the
+  // same frame as the canvas even if a partial redraw happens mid-gesture.
+  _project() {
+    L.Polyline.prototype._project.call(this);
     const map = this._map;
     const origin = map.getPixelOrigin();
-    const pts = this._latlngs.map((ll) => map.project(ll).subtract(origin)); // unrounded: smoother on retina
-    paintStroke(r._ctx, pts, this.item, { halo: !!this.options.halo });
+    this._inkPts = this._latlngs.map((ll) => map.project(ll).subtract(origin));
+  },
+  _updatePath() {
+    const r = this._renderer;
+    if (!r || !r._drawing || !this._map || !this._inkPts) return;
+    if (this._pxBounds && r._bounds && !r._bounds.intersects(this._pxBounds)) return; // off-screen
+    const pts = this._inkPts;
+    const halo = !!this.options.halo;
+    if (this.item.dash && pts.length > 1 && r._bounds) {
+      // Clip long dashed lines (zoomed far in they can be millions of px long).
+      const b = r._bounds.pad ? r._bounds : r._bounds;
+      let part = [];
+      for (let i = 1; i < pts.length; i++) {
+        const seg = L.LineUtil.clipSegment(pts[i - 1], pts[i], b, i > 1, true);
+        if (!seg) { if (part.length) { paintStroke(r._ctx, part, this.item, { halo }); part = []; } continue; }
+        if (!part.length) part.push(seg[0]);
+        part.push(seg[1]);
+        if (seg[1] !== pts[i]) { paintStroke(r._ctx, part, this.item, { halo }); part = []; }
+      }
+      if (part.length) paintStroke(r._ctx, part, this.item, { halo });
+      return;
+    }
+    paintStroke(r._ctx, pts, this.item, { halo });
   },
   _containsPoint() { return false; },
 });

@@ -43,7 +43,7 @@ export class Editor {
     this.saver = new AutoSaver(() => this.doc);
     this.gestures = new GestureController(this.gestureHandlers(), () => this.tool);
     this.wirePointers();
-    this.mv.map.on('moveend', () => this.onViewChanged());
+    this.mv.map.on('moveend', () => { this.onViewChanged(); if (this.trail && this.trail.dirty) this.refreshTrailLayer(); });
     new ResizeObserver(() => this.mv.map.invalidateSize({ pan: false })).observe(this.mapEl);
     window.addEventListener('online', () => this.updateOffline());
     window.addEventListener('offline', () => this.updateOffline());
@@ -238,6 +238,7 @@ export class Editor {
   /** Flush the document and refresh its thumbnail. */
   async finishSession() {
     if (!this.doc) return;
+    this.mv.halt();
     this.doc.view = this.mv.getView();
     this.saver.pending = true;
     await this.saver.flush();
@@ -392,10 +393,11 @@ export class Editor {
         }
         s.last = { x, y };
       },
-      drawEnd: ({ x, y, tap }) => {
+      drawEnd: ({ x, y, tap, interrupted }) => {
         const s = this.stroke;
         this.stroke = null;
         if (!s) return;
+        if (interrupted && (s.tool === 'text' || s.tool === 'sticker')) return; // it became a pinch, not a tap
         const map = this.mv.map;
         if (s.tool === 'pen' || s.tool === 'hl') {
           this.drawing.cancelLive();
@@ -522,6 +524,7 @@ export class Editor {
       (pos) => this.onWalkFix(pos),
       (err) => {
         if (err.code === 1) { toast('Location is turned off for this app. A grown-up can allow it in Settings.', 5000); this.stopWalk(); }
+        else if (this.trail && !this.trail.pts.length) this.renderWalk('Still looking for GPS… try going outside.');
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
     );
@@ -534,6 +537,10 @@ export class Editor {
     const { latitude, longitude, accuracy } = pos.coords;
     if (accuracy > TRAIL_MAX_ACCURACY_M) { this.renderWalk('Waiting for a better GPS signal…'); return; }
     const ll = L.latLng(latitude, longitude);
+    const now = Date.now();
+    // A long gap (app was in the background) starts a new piece instead of a straight jump across it.
+    if (t.lastFix && now - t.lastFix > 60000 && t.pts.length) this.saveWalkPiece();
+    t.lastFix = now;
     const last = t.pts[t.pts.length - 1];
     if (last) {
       const d = this.mv.map.distance(last, ll);
@@ -541,9 +548,32 @@ export class Editor {
       t.meters += d;
     }
     t.pts.push(ll);
-    t.layer.addLatLng(ll);
+    this.refreshTrailLayer();
     if (t.first) { t.first = false; this.mv.flyTo(latitude, longitude, Math.max(this.mv.map.getZoom(), 17)); }
     this.renderWalk();
+  }
+
+  /** Update the live trail, but not mid-gesture/animation (the canvas is in an older frame then). */
+  refreshTrailLayer() {
+    const t = this.trail;
+    if (!t) return;
+    const map = this.mv.map;
+    if (this.mv.gesture || map._animatingZoom || (map._panAnim && map._panAnim._inProgress)) { t.dirty = true; return; }
+    t.dirty = false;
+    t.layer.setLatLngs(t.pts);
+  }
+
+  /** Commit the trail so far as its own stroke and keep recording (protects against iOS ending the app). */
+  saveWalkPiece() {
+    const t = this.trail;
+    if (!t || !this.doc) return;
+    if (t.pts.length >= 2) {
+      const s = { tool: 'pen', z: this.mv.map.getZoom(), pts: t.pts, color: t.ink.color, width: t.ink.width };
+      this.commit({ type: 'add', items: [this.makeStroke(s, { dash: true, simplify: false })] }); // GPS points are already >= 5 m apart
+      t.saved = (t.saved || 0) + 1;
+    }
+    t.pts = [];
+    t.layer.setLatLngs([]);
   }
 
   renderWalk(status) {
@@ -556,24 +586,24 @@ export class Editor {
     if (!t) return;
     this.trail = null;
     navigator.geolocation.clearWatch(t.watch);
-    this.mv.map.removeLayer(t.layer);
     this.walkBtn.classList.remove('active');
     this.walkChip.hidden = true;
     if (this.wakeLock) { this.wakeLock.release().catch(() => {}); this.wakeLock = null; }
-    if (t.pts.length >= 2 && this.doc) {
-      const s = { tool: 'pen', z: this.mv.map.getZoom(), pts: t.pts, color: t.ink.color, width: t.ink.width };
-      this.commit({ type: 'add', items: [this.makeStroke(s, { dash: true, simplify: false })] }); // GPS points are already >= 5 m apart
-      toast(`Walk saved: ${formatDistance(t.meters, this.units)}.`, 3000);
-    } else {
-      toast('The walk was too short to draw.', 2500);
-    }
+    this.trail = t; // saveWalkPiece works on this.trail
+    this.saveWalkPiece();
+    this.trail = null;
+    this.mv.map.removeLayer(t.layer);
+    if (t.saved) toast(`Walk saved: ${formatDistance(t.meters, this.units)}.`, 3000);
+    else toast('The walk was too short to draw.', 2500);
   }
 
   async keepAwake() {
     try {
       if (navigator.wakeLock && !this.wakeLock) {
-        this.wakeLock = await navigator.wakeLock.request('screen');
-        this.wakeLock.addEventListener('release', () => { this.wakeLock = null; });
+        const lock = await navigator.wakeLock.request('screen');
+        if (!this.trail) { lock.release().catch(() => {}); return; } // walk stopped while we waited
+        this.wakeLock = lock;
+        lock.addEventListener('release', () => { if (this.wakeLock === lock) this.wakeLock = null; });
       }
     } catch { /* not supported or not allowed */ }
   }
@@ -612,6 +642,7 @@ export class Editor {
     this.mv.setBase(this.doc.base);
     this.drawing.setHalo(this.doc.base === 'satellite', this.doc.items);
     if (this.trail) this.trail.layer.setHalo(this.doc.base === 'satellite');
+    if (this.measureLayer) this.measureLayer.setHalo(this.doc.base === 'satellite');
     this.renderTitle();
     this.saver.schedule(AUTOSAVE_MS);
   }
@@ -641,6 +672,7 @@ export class Editor {
 
   async share() {
     this.gestures.reset();
+    this.mv.halt(); // capture a settled view
     let result;
     try {
       result = await exportPng(this.mv, this.doc.items);
@@ -668,7 +700,8 @@ export class Editor {
   // ---- Lifecycle hooks from main.js -------------------------------------
   flushNow() {
     if (!this.doc) return Promise.resolve();
-    this.gestures.reset(); // commits a real stroke in progress; clears pointers whose 'up' we'll never see
+    this.gestures.reset();
+    if (this.trail) this.saveWalkPiece(); // keep the walk so far even if iOS ends the app // commits a real stroke in progress; clears pointers whose 'up' we'll never see
     this.doc.view = this.mv.getView();
     this.saver.pending = true;
     return this.saver.flush();

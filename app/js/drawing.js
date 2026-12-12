@@ -57,18 +57,19 @@ export class DrawingLayer {
         interactive: false, keyboard: false,
         icon: L.divIcon({
           className: 'md-sticker',
-          html: `<span style="font-size:${Math.round(s * 0.85)}px;line-height:${s}px">${item.emoji}</span>`,
+          html: `<span style="font-size:${Math.round(s * 0.85)}px;line-height:${s}px">${escapeHtml(item.emoji)}</span>`,
           iconSize: [s, s], iconAnchor: [s / 2, s / 2],
         }),
       });
     }
     if (item.t === 'text') {
-      const halo = haloColor(item.color);
+      const color = /^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#1d1d1f';
+      const halo = haloColor(color);
       return L.marker(item.at, {
         interactive: false, keyboard: false,
         icon: L.divIcon({
           className: 'md-text',
-          html: `<span style="color:${item.color};font-size:${item.size}px;--halo:${halo}">${escapeHtml(item.text)}</span>`,
+          html: `<span style="color:${color};font-size:${+item.size || 24}px;--halo:${halo}">${escapeHtml(item.text)}</span>`,
           iconSize: null,
         }),
       });

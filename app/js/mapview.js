@@ -31,6 +31,13 @@ export class MapView {
       this.layers[key] = L.tileLayer(def.url, def.options);
     }
     this.base = null;
+    // Long drags and flings can outrun the canvas padding: repaint when the view leaves the painted area.
+    this.map.on('move', () => {
+      const r = this.renderer, map = this.map;
+      if (!r._bounds || map._animatingZoom || r._zoom !== map.getZoom()) return;
+      const a = map.containerPointToLayerPoint([0, 0]), b = map.containerPointToLayerPoint(map.getSize());
+      if (!r._bounds.contains(a) || !r._bounds.contains(b)) r._update();
+    });
     this.tileErrors = 0;
     this.gesture = null;
     this.raf = 0;
@@ -129,7 +136,7 @@ export class MapView {
     const snapped = Math.round(zoom);
     if (Math.abs(snapped - zoom) > 0.02) {
       // A real pinch: glide to the nearest whole zoom level around the fingers.
-      map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: true });
+      this.glideZoom(L.point(g.last.x, g.last.y), snapped);
       return;
     }
     if (snapped !== zoom) map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: false });
@@ -142,7 +149,7 @@ export class MapView {
     if (!s || s.length < 2) return;
     const a = s[0], b = s[s.length - 1];
     const dt = b.t - a.t;
-    if (dt <= 0 || performance.now() - b.t > 60) return; // finger stopped before lifting
+    if (dt < 30 || performance.now() - b.t > 60) return; // too few samples, or finger stopped before lifting
     const vx = ((b.x - a.x) / dt) * 1000, vy = ((b.y - a.y) / dt) * 1000; // px/s
     const speed = Math.hypot(vx, vy);
     if (speed < 250) return;
@@ -150,6 +157,20 @@ export class MapView {
     const k = limited / speed;
     const dur = Math.min(1.2, Math.max(0.25, limited / 3000));
     this.map.panBy([-vx * k * dur * 0.35, -vy * k * dur * 0.35], { animate: true, duration: dur, easeLinearity: 0.2, noMoveStart: true });
+  }
+
+  /** Animated zoom around a point, started synchronously so halt() can always see it. */
+  glideZoom(point, zoom) {
+    const map = this.map;
+    const scale = map.getZoomScale(zoom);
+    const viewHalf = map.getSize().divideBy(2);
+    const offset = point.subtract(viewHalf).multiplyBy(1 - 1 / scale);
+    const center = map.containerPointToLatLng(viewHalf.add(offset));
+    if (map._zoomAnimated) {
+      map._moveStart(true, false)._animateZoom(center, zoom, true);
+    } else {
+      map.setView(center, zoom, { animate: false });
+    }
   }
 
   /** Stop any animation without starting Leaflet's animated zoom snap. */

@@ -77,7 +77,7 @@ export class Gallery {
     const doc = await store.getMap(m.id);
     if (!doc) return;
     const { thumb, ...rest } = doc;
-    const blob = new Blob([JSON.stringify({ app: 'map-doodle', version: 1, exportedAt: new Date().toISOString(), maps: [rest] })], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'map-doodle', version: 2, exportedAt: new Date().toISOString(), maps: [rest] })], { type: 'application/json' });
     const filename = `${doc.name.replace(/[^\w\- ]+/g, '').trim() || 'map'}.mapdoodle.json`;
     if (await shareFile(blob, filename, doc.name)) return;
     const url = URL.createObjectURL(blob);
@@ -94,6 +94,8 @@ export class Gallery {
       const a = await promptDialog({ title: 'Set a parent PIN', message: 'Choose 4 digits. Deleting a map will need this PIN.', ok: 'Lock', numeric: true, secret: true, maxLength: 4 });
       if (!a) return;
       if (!/^\d{4}$/.test(a)) { toast('The PIN must be 4 digits.'); return; }
+      const again = await promptDialog({ title: 'Type the PIN again', ok: 'Lock', numeric: true, secret: true, maxLength: 4 });
+      if (again !== a) { toast('The PINs didn’t match. Nothing was locked.'); return; }
       await store.setMeta('parentPin', a);
       toast('Locked. Deleting maps now needs the PIN.');
       return;
@@ -128,7 +130,7 @@ export class Gallery {
     if (!maps.length) { toast('No maps to back up yet.'); return; }
     const data = {
       app: 'map-doodle',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       maps: maps.map(({ thumb, ...rest }) => rest),
     };
@@ -167,12 +169,27 @@ export class Gallery {
 }
 
 const isLL = (a) => Array.isArray(a) && a.length === 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]);
+const isColor = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// Files can come from anywhere (Send/AirDrop), so only well-formed items get in, and strings that reach
+// the page are constrained.
 function validItem(i) {
-  if (!i || typeof i.id !== 'string') return false;
-  if (i.t === 'sticker') return typeof i.emoji === 'string' && Number.isFinite(i.size) && isLL(i.at);
-  if (i.t === 'text') return typeof i.text === 'string' && typeof i.color === 'string' && Number.isFinite(i.size) && isLL(i.at);
-  if (i.pr && !(Array.isArray(i.pr) && i.pr.length === (i.pts || []).length)) delete i.pr;
-  return i.t === 'stroke' && typeof i.color === 'string' && Number.isFinite(i.width) && Array.isArray(i.pts) && i.pts.length > 0 && i.pts.every(isLL);
+  if (!i || typeof i.id !== 'string' || i.id.length > 80) return false;
+  if (i.t === 'sticker') {
+    if (typeof i.emoji !== 'string' || i.emoji.length > 16 || /[<>&"']/.test(i.emoji) || !Number.isFinite(i.size) || !isLL(i.at)) return false;
+    i.size = clamp(i.size, 10, 120);
+    return true;
+  }
+  if (i.t === 'text') {
+    if (typeof i.text !== 'string' || !isColor(i.color) || !Number.isFinite(i.size) || !isLL(i.at)) return false;
+    i.text = i.text.slice(0, 40);
+    i.size = clamp(i.size, 10, 60);
+    return true;
+  }
+  if (i.t !== 'stroke' || !isColor(i.color) || !Number.isFinite(i.width) || !Array.isArray(i.pts) || !i.pts.length || !i.pts.every(isLL)) return false;
+  i.width = clamp(i.width, 1, 40);
+  if (i.pr && !(Array.isArray(i.pr) && i.pr.length === i.pts.length && i.pr.every(Number.isFinite))) delete i.pr;
+  return true;
 }
 
 function validMap(m) {
