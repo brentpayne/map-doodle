@@ -182,7 +182,15 @@ export class HistoryBorders {
       cands.push(f);
     }
     cands.sort((x, y) => y.area - x.area);
-    for (const f of cands.slice(0, MAX_LABELS)) {
+    // Biggest countries first; a smaller one's label is skipped if it would overlap one already placed.
+    const placed = [];
+    for (const f of cands) {
+      if (placed.length >= MAX_LABELS) break;
+      const c = map.latLngToContainerPoint(f.anchor);
+      const hw = (Math.min(f.name.length, 30) * 7.2) / 2 + 4, hh = 10;
+      const box = { l: c.x - hw, r: c.x + hw, t: c.y - hh, b: c.y + hh };
+      if (placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t)) continue;
+      placed.push(box);
       L.marker(f.anchor, {
         pane: 'historyLabels', interactive: false, keyboard: false,
         icon: L.divIcon({ className: 'md-hist-label', html: `<span>${escapeHtml(f.name)}</span>`, iconSize: null }),

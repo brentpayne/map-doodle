@@ -2,7 +2,7 @@
 // (e.g. Cloudflare, 4 h) can never hand us a mix of old and new files. Map tiles, search, directions and the
 // historical borders always go to the network (tile policies forbid offline packs; the borders are large and
 // would compete with the saved maps for storage); the browser's HTTP cache handles them.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = `map-doodle-${VERSION}`;
 const SHELL = [
   './',
