@@ -23,9 +23,70 @@ export const LAYERS = {
     },
     exportAttribution: 'Powered by Esri — Esri, Maxar, Earthstar Geographics, GIS User Community',
   },
+  terrain: {
+    label: 'Terrain',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}',
+    options: {
+      maxNativeZoom: 9, // beyond z9 Esri serves 'Map data not yet available' tiles outside the US
+      maxZoom: 19,
+      updateWhenIdle: false,
+      crossOrigin: 'anonymous',
+      attribution: 'Terrain: Esri, USGS, NOAA',
+    },
+    exportAttribution: 'Terrain: Esri, USGS, NOAA',
+  },
 };
 
-export const SEARCH_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=';
+// Transparent layers drawn above the base map (any combination).
+export const OVERLAYS = {
+  roads: {
+    label: 'Roads',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+    options: { maxNativeZoom: 19, maxZoom: 19, updateWhenIdle: false, crossOrigin: 'anonymous', attribution: 'Roads: Esri, HERE, Garmin, &copy; OpenStreetMap contributors' },
+    exportAttribution: 'Roads: Esri, HERE, Garmin, © OpenStreetMap',
+  },
+  places: {
+    label: 'Countries & names',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    options: { maxNativeZoom: 19, maxZoom: 19, updateWhenIdle: false, crossOrigin: 'anonymous', attribution: 'Borders &amp; names: Esri, HERE, Garmin' },
+    exportAttribution: 'Borders & names: Esri, HERE, Garmin',
+  },
+};
+
+// Countries through history (aourednik/historical-basemaps, GPL-3.0), fetched at runtime from a pinned commit.
+export const HISTORY_BASE = 'https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@2bc211ee968eef5706857a171e68c199ae47c80f/geojson/';
+export const HISTORY_ATTRIBUTION = 'Historical borders (approximate): <a href="https://github.com/aourednik/historical-basemaps" target="_blank" rel="noopener">historical-basemaps</a>';
+export const HISTORY_EXPORT_ATTRIBUTION = 'Historical borders (approximate): historical-basemaps';
+// Negative = BC. Each has a file world_<year>.geojson (bc years: world_bc<N>.geojson).
+export const HISTORY_YEARS = [
+  -123000, -10000, -8000, -5000, -4000, -3000, -2000, -1500, -1000, -700, -500, -400, -323, -300, -200, -100, -1,
+  100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1279, 1300, 1400, 1492, 1500, 1530, 1600, 1650,
+  1700, 1715, 1783, 1800, 1815, 1880, 1900, 1914, 1920, 1930, 1938, 1945, 1960, 1994, 2000, 2010,
+];
+export const HISTORY_DEFAULT_YEAR = 1914;
+
+// Directions
+export const ROUTE_URLS = {
+  car: 'https://routing.openstreetmap.de/routed-car/route/v1/driving',
+  foot: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving',
+};
+export const ROUTE_ATTRIBUTION = 'Routes: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS / OSRM</a>, &copy; OpenStreetMap · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>';
+export const ROUTE_EXPORT_ATTRIBUTION = 'Routes: FOSSGIS / OSRM, © OpenStreetMap';
+export const ROUTE_LIMITS_KM = { car: 5000, foot: 800 }; // straight-line; keeps requests light on a volunteer server
+export const SAIL_KNOTS = 6;
+export const SHIP_KNOTS = 20;
+export const SAIL_MAX_CONNECTOR_KM = 350; // further than this from the sea network: "that's far from the sea"
+export const FLY_KMH = 850;
+export const FLY_OVERHEAD_MIN = 30;
+export const ROUTE_MAX_POINTS = 1500;
+export const MODES = [
+  { id: 'car', emoji: '🚗', label: 'Car', color: '#1e88e5' },
+  { id: 'foot', emoji: '🚶', label: 'Walk', color: '#43a047' },
+  { id: 'sail', emoji: '⛵', label: 'Sail', color: '#00838f', dash: true },
+  { id: 'fly', emoji: '✈️', label: 'Fly', color: '#8e24aa', dash: true },
+];
+
+export const SEARCH_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=0&q=';
 
 export const PALETTE = [
   { name: 'Black', value: '#1d1d1f' },

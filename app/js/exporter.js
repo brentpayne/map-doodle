@@ -1,5 +1,5 @@
 // Composite the current map view + drawing into a PNG (design §5 "Share picture").
-import { LAYERS } from './config.js';
+import { LAYERS, OVERLAYS, HISTORY_EXPORT_ATTRIBUTION, ROUTE_EXPORT_ATTRIBUTION } from './config.js';
 import { paintStroke, haloColor } from './ink.js';
 
 /**
@@ -22,10 +22,26 @@ export function composeView(mapView, items, { scale = window.devicePixelRatio ||
   let noTiles = false;
   if (withTiles) {
     const cr = container.getBoundingClientRect();
-    // Draw zoom levels in stacking order so a stale level never covers the current one.
-    const imgs = [...container.querySelectorAll('.leaflet-tile-pane img.leaflet-tile')]
-      .map((img, i) => ({ img, i, z: +(img.parentElement && img.parentElement.style.zIndex) || 0 }))
-      .sort((a, b) => a.z - b.z || a.i - b.i)
+    // Draw in screen stacking order: pane (base 200 < overlays 250), then layer, then zoom level, so a stale
+    // level never covers the current one.
+    const paneZ = new Map();
+    const zOf = (pane) => {
+      if (!pane) return 0;
+      if (!paneZ.has(pane)) paneZ.set(pane, +getComputedStyle(pane).zIndex || 0);
+      return paneZ.get(pane);
+    };
+    const imgs = [...container.querySelectorAll('img.leaflet-tile')]
+      .map((img, i) => {
+        const layerEl = img.closest('.leaflet-layer');
+        const pane = layerEl && layerEl.parentElement;
+        return {
+          img, i,
+          pz: zOf(pane),
+          lz: layerEl && pane ? [...pane.children].indexOf(layerEl) : 0,
+          z: +(img.parentElement && img.parentElement.style.zIndex) || 0,
+        };
+      })
+      .sort((a, b) => a.pz - b.pz || a.lz - b.lz || a.z - b.z || a.i - b.i)
       .map((o) => o.img);
     let drawn = 0;
     for (const img of imgs) {
@@ -41,17 +57,52 @@ export function composeView(mapView, items, { scale = window.devicePixelRatio ||
     noTiles = drawn === 0;
   }
 
+  // Countries in history (its own canvas) and their labels.
+  const hist = mapView.history;
+  const histOn = !!(hist && hist.on && hist.layer && map.hasLayer(hist.layer));
+  if (histOn) {
+    const hc = hist.renderer._container;
+    if (hc && hc.width) {
+      const cr = container.getBoundingClientRect(), r = hc.getBoundingClientRect();
+      try { ctx.drawImage(hc, r.left - cr.left, r.top - cr.top, r.width, r.height); } catch { /* ignore */ }
+    }
+    ctx.save();
+    ctx.font = '600 13px -apple-system, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = '#2b2b2b';
+    for (const l of hist.labelSnapshot()) { ctx.strokeText(l.text, l.x, l.y); ctx.fillText(l.text, l.x, l.y); }
+    ctx.restore();
+  }
+
   drawItems(ctx, map, items, { halo: withTiles && mapView.base === 'satellite' });
 
-  // Attribution, burned in bottom-right.
-  const text = withTiles ? (LAYERS[mapView.base] || LAYERS.street).exportAttribution : 'Map Doodle';
+  // Attribution, burned in bottom-right (wrapped onto several lines when it's long).
+  const parts = [];
+  if (withTiles) {
+    parts.push((LAYERS[mapView.base] || LAYERS.street).exportAttribution);
+    for (const [key, on] of Object.entries(mapView.overlayOn || {})) if (on && OVERLAYS[key]) parts.push(OVERLAYS[key].exportAttribution);
+  } else parts.push('Map Doodle');
+  if (histOn) parts.push(HISTORY_EXPORT_ATTRIBUTION);
+  if (mapView.routeCredit || items.some((i) => i.src === 'osrm')) parts.push(ROUTE_EXPORT_ATTRIBUTION);
   ctx.font = '12px -apple-system, system-ui, sans-serif';
-  const w = ctx.measureText(text).width + 12;
+  const maxW = Math.max(120, size.x - 24);
+  const lines = [];
+  for (const part of parts) {
+    const last = lines.length ? `${lines[lines.length - 1]} · ${part}` : null;
+    if (last && ctx.measureText(last).width <= maxW) lines[lines.length - 1] = last;
+    else lines.push(part);
+  }
+  const w = Math.min(size.x, Math.max(...lines.map((t) => ctx.measureText(t).width)) + 12);
+  const h = lines.length * 16 + 4;
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillRect(size.x - w, size.y - 20, w, 20);
+  ctx.fillRect(size.x - w, size.y - h, w, h);
   ctx.fillStyle = '#333';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, size.x - w + 6, size.y - 10);
+  lines.forEach((t, i) => ctx.fillText(t, size.x - w + 6, size.y - h + 10 + i * 16, w - 12));
 
   let tainted = false;
   try { ctx.getImageData(0, 0, 1, 1); } catch { tainted = true; }

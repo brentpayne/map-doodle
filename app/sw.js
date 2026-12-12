@@ -1,7 +1,8 @@
 // App-shell cache only. Files are fetched with ?v=VERSION so CDN caches in front of the site
-// (e.g. Cloudflare, 4 h) can never hand us a mix of old and new files. Map tiles and search always go to the network (OSM policy:
-// no prefetching or offline tile packs); the browser's HTTP cache handles them.
-const VERSION = 'v6';
+// (e.g. Cloudflare, 4 h) can never hand us a mix of old and new files. Map tiles, search, directions and the
+// historical borders always go to the network (tile policies forbid offline packs; the borders are large and
+// would compete with the saved maps for storage); the browser's HTTP cache handles them.
+const VERSION = 'v7';
 const CACHE = `map-doodle-${VERSION}`;
 const SHELL = [
   './',
@@ -10,6 +11,8 @@ const SHELL = [
   'css/app.css',
   'js/main.js', 'js/config.js', 'js/editor.js', 'js/gallery.js', 'js/gestures.js', 'js/history.js',
   'js/mapview.js', 'js/drawing.js', 'js/store.js', 'js/exporter.js', 'js/search.js', 'js/ui.js', 'js/ink.js',
+  'js/routing.js', 'js/borders.js', 'js/directions.js', 'js/layerpanel.js',
+  'data/marnet.json', // sea lanes for Sail directions (works offline)
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

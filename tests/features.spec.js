@@ -71,7 +71,7 @@ test.describe('v1.1 tools', () => {
     const txt = await page.locator('[data-act="units"]').textContent();
     expect((await state(page)).items).toHaveLength(0);
     // Check the number against the real distance in whichever unit is shown.
-    const n = parseFloat(txt);
+    const n = parseFloat(txt.replace(/,/g, ''));
     const meters = /mile/.test(txt) ? n * 1609.344 : /km/.test(txt) ? n * 1000 : /feet/.test(txt) ? n / 3.28084 : n;
     expect(Math.abs(meters - expected) / expected).toBeLessThan(0.02);
     await page.click('[data-act="units"]');
@@ -101,7 +101,9 @@ test.describe('v1.1 tools', () => {
     await setTool(page, 'sticker');
     await page.click('[data-stamp="⭐"]');
     await tap(page, 600, 400);
-    await page.click('[data-act="layer"]');
+    await page.click('[data-act="layers"]');
+    await page.click('[data-base="satellite"]');
+    await page.click('[data-act="layers"]'); // close
     expect(await page.evaluate(() => window.__md.editor.drawing.halo)).toBe(true);
     await sleep(150);
     // Just outside the red line there should now be a light outline pixel.

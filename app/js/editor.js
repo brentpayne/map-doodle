@@ -1,7 +1,7 @@
 // The drawing screen: toolbars, gestures -> drawing ops, autosave, measuring, walk recording.
 import {
-  PALETTE, WIDTHS, STAMP_SETS, STICKER_SIZE, AUTOSAVE_MS, VIEW_SAVE_MS, LAYERS, SHAPES, TEXT_SIZES,
-  TRAIL_MIN_STEP_M, TRAIL_MAX_ACCURACY_M,
+  PALETTE, WIDTHS, STAMP_SETS, STICKER_SIZE, AUTOSAVE_MS, VIEW_SAVE_MS, LAYERS, OVERLAYS, SHAPES, TEXT_SIZES,
+  TRAIL_MIN_STEP_M, TRAIL_MAX_ACCURACY_M, HISTORY_DEFAULT_YEAR, HISTORY_ATTRIBUTION, ROUTE_ATTRIBUTION,
 } from './config.js';
 import { GestureController } from './gestures.js';
 import { History } from './history.js';
@@ -11,7 +11,10 @@ import { InkLine } from './ink.js';
 import { store, newId, AutoSaver } from './store.js';
 import { exportPng, makeThumb, shareFile } from './exporter.js';
 import { searchPlaces } from './search.js';
-import { btn, el, icon, confirmDialog, promptDialog, infoDialog, toast, escapeHtml } from './ui.js';
+import { LayerPanel } from './layerpanel.js';
+import { HistoryBorders, nearestYear, formatYear } from './borders.js';
+import { Directions, resultButton, placeOf } from './directions.js';
+import { btn, el, icon, confirmDialog, promptDialog, infoDialog, toast, escapeHtml, formatDistance } from './ui.js';
 
 const L = window.L;
 const DRAW_TOOLS = ['pen', 'hl', 'eraser', 'sticker', 'text', 'shape', 'measure'];
@@ -36,9 +39,17 @@ export class Editor {
     this.erasing = null; // Set of ids hidden during an eraser drag
     this.measureLayer = null;
     this.trail = null; // walk recording state
+    this.lastPlace = null; // last place picked in Find (Directions starts there)
+    this.tapCand = null; // a possible one-finger tap in Move
 
     this.buildDom();
     this.mv = new MapView(this.mapEl);
+    this.borders = new HistoryBorders(this.mv, { onLoading: (on, year, err) => this.onHistoryLoading(on, year, err) });
+    this.mv.history = this.borders; // for the picture export
+    this.mv.onBaseFailed = (key) => {
+      toast(`The ${LAYERS[key].label} map isn’t loading right now, so here’s the Street map.`, 4000);
+      this.setBase('street');
+    };
     this.drawing = new DrawingLayer(this.mv);
     this.saver = new AutoSaver(() => this.doc);
     this.gestures = new GestureController(this.gestureHandlers(), () => this.tool);
@@ -65,10 +76,11 @@ export class Editor {
     const sep = el('div', { class: 'sep' });
     this.findBtn = btn('search', 'Find', { 'data-act': 'find', onclick: () => this.openFind() });
     this.meBtn = btn('locate', 'Me', { 'data-act': 'locate', onclick: () => this.locate() });
+    this.routeBtn = btn('route', 'Route', { 'data-act': 'route', onclick: () => this.openDirections() });
     this.walkBtn = btn('walk', 'Walk', { 'data-act': 'walk', onclick: () => this.toggleWalk() });
-    this.layerBtn = btn('layers', 'Satellite', { 'data-act': 'layer', onclick: () => this.toggleBase() });
+    this.layerBtn = btn('layers', 'Layers', { 'data-act': 'layers', onclick: () => this.openLayers() });
     this.shareBtn = btn('share', 'Share', { 'data-act': 'share', onclick: () => this.share() });
-    top.append(this.mapsBtn, this.titleBtn, spacer, this.undoBtn, this.redoBtn, this.clearBtn, sep, this.findBtn, this.meBtn, this.walkBtn, this.layerBtn, this.shareBtn);
+    top.append(this.mapsBtn, this.titleBtn, spacer, this.undoBtn, this.redoBtn, this.clearBtn, sep, this.findBtn, this.routeBtn, this.meBtn, this.walkBtn, this.layerBtn, this.shareBtn);
 
     const rail = el('nav', { class: 'rail', 'aria-label': 'Drawing tools' });
     const tools = el('div', { class: 'group tools' });
@@ -137,7 +149,15 @@ export class Editor {
         `${icon(s.id)}<span class="lbl">${s.label}</span>`));
     }
     this.findPanel = this.buildFind();
-    mapWrap.append(this.mapEl, zoom, this.chips, this.banner, this.hint, this.stampPop, this.shapePop, this.findPanel);
+    this.layerPanel = new LayerPanel({
+      setBase: (key) => this.setBase(key),
+      setOverlay: (key, on) => this.setOverlay(key, on),
+      setHistory: (on) => this.setHistory(on),
+      setYear: (year, opts) => this.setHistoryYear(year, opts),
+    });
+    this.directions = new Directions(this);
+    this.chips.append(this.directions.chip, this.directions.pickChip);
+    mapWrap.append(this.mapEl, zoom, this.chips, this.banner, this.hint, this.stampPop, this.shapePop, this.findPanel, this.layerPanel.panel, this.directions.panel);
 
     r.append(top, rail, mapWrap);
   }
@@ -167,7 +187,7 @@ export class Editor {
   buildFind() {
     const panel = el('div', { class: 'popover find', hidden: true });
     const form = el('form', { class: 'find-form' });
-    this.findInput = el('input', { type: 'search', placeholder: 'Search for a place', enterkeyhint: 'search', autocomplete: 'off', 'aria-label': 'Search for a place' });
+    this.findInput = el('input', { type: 'search', placeholder: 'A city, country or place…', enterkeyhint: 'search', autocomplete: 'off', 'aria-label': 'Search for a city, country or place' });
     form.append(this.findInput,
       el('button', { type: 'submit', class: 'big primary', 'data-act': 'find-go' }, 'Search'),
       el('button', { type: 'button', class: 'btn icon-only', 'aria-label': 'Close search', 'data-act': 'find-close', onclick: () => { panel.hidden = true; } }, icon('close')));
@@ -183,10 +203,11 @@ export class Editor {
         this.findResults.innerHTML = '';
         if (!results.length) { this.findResults.innerHTML = '<p class="muted">Nothing found. Try another name.</p>'; return; }
         for (const res of results) {
-          this.findResults.append(el('button', { type: 'button', class: 'result', onclick: () => {
+          this.findResults.append(resultButton(res, () => {
             panel.hidden = true;
-            if (res.bbox) this.mv.fitBounds(res.bbox); else this.mv.flyTo(res.lat, res.lng, 15);
-          } }, escapeHtml(res.name)));
+            this.lastPlace = placeOf(res);
+            this.goToPlace(res);
+          }));
         }
       } catch {
         this.findResults.innerHTML = '<p class="muted">Search isn’t working right now. Check the internet and try again.</p>';
@@ -196,18 +217,31 @@ export class Editor {
     return panel;
   }
 
+  /** Fly to a search result; countries and big regions fit on screen whole. */
+  goToPlace(res) {
+    if (res.bbox) {
+      const [[s, w], [n, e]] = res.bbox;
+      // Countries with far-flung islands (France, USA…) have huge boxes: fall back to their centre.
+      if (e - w > 120 || n - s > 80) { this.mv.flyTo(res.lat, res.lng, res.kind === 'Country' ? 4 : 6); return; }
+      this.mv.fitBounds(res.bbox);
+    } else this.mv.flyTo(res.lat, res.lng, 15);
+  }
+
   // ---- Open / close ------------------------------------------------------
   async open(doc, { isNew = false } = {}) {
     this.closePopovers();
     this.clearMeasure();
+    this.directions.reset();
+    normalizeDoc(doc);
+    this.autoTerrain = false;
     this.doc = doc;
     this.history = new History(doc.items);
     this.drawing.clearAll();
-    this.mv.setBase(doc.base || 'street');
-    this.drawing.setHalo(doc.base === 'satellite');
+    this.applyLayers();
     this.mv.map.invalidateSize({ pan: false });
     this.mv.setView(doc.view);
     this.drawing.sync(doc.items);
+    this.updateRouteAttribution();
     const prefs = (await store.getMeta('prefs')) || {};
     if (prefs.color) this.color = prefs.color;
     if (prefs.width) this.width = prefs.width;
@@ -230,6 +264,7 @@ export class Editor {
       this.gestures.reset();
       if (this.trail) this.stopWalk();
       this.clearMeasure();
+      this.directions.reset();
       await this.finishSession();
       this.onExit();
     } finally { this.exiting = false; }
@@ -293,9 +328,6 @@ export class Editor {
   renderTitle() {
     this.titleBtn.innerHTML = `<span class="name">${escapeHtml(this.doc.name)}</span>${icon('edit')}`;
     this.titleBtn.setAttribute('aria-label', `Rename map ${this.doc.name}`);
-    const other = this.doc.base === 'satellite' ? 'street' : 'satellite';
-    this.layerBtn.querySelector('.lbl').textContent = LAYERS[other].label;
-    this.layerBtn.setAttribute('aria-label', `Show ${LAYERS[other].label} map`);
   }
 
   renderHistory() {
@@ -308,6 +340,8 @@ export class Editor {
     this.stampPop.hidden = true;
     this.shapePop.hidden = true;
     this.findPanel.hidden = true;
+    this.layerPanel.close();
+    this.directions.close();
   }
 
   // ---- Pointer plumbing ---------------------------------------------------
@@ -343,6 +377,7 @@ export class Editor {
   gestureHandlers() {
     return {
       drawStart: ({ x, y, pointerType, pressure }) => {
+        if (this.directions.arming) { this.stroke = { tool: 'pick', start: { x, y } }; return; } // Pencil choosing a point
         const tool = this.tool === 'hand' ? this.lastDrawTool : this.tool; // pencil draws in Move
         this.mv.halt(); // a flyTo in progress would smear the stroke
         const map = this.mv.map;
@@ -397,7 +432,11 @@ export class Editor {
         const s = this.stroke;
         this.stroke = null;
         if (!s) return;
-        if (interrupted && (s.tool === 'text' || s.tool === 'sticker')) return; // it became a pinch, not a tap
+        if (interrupted && (s.tool === 'text' || s.tool === 'sticker' || s.tool === 'pick')) return; // it became a pinch, not a tap
+        if (s.tool === 'pick') {
+          if (Math.hypot(x - s.start.x, y - s.start.y) < 12) this.directions.onMapTap({ x, y });
+          return;
+        }
         const map = this.mv.map;
         if (s.tool === 'pen' || s.tool === 'hl') {
           this.drawing.cancelLive();
@@ -440,9 +479,30 @@ export class Editor {
           this.erasing = null;
         }
       },
-      transformStart: (pts) => { this.closePopovers(); this.mv.transformStart(pts); },
-      transformMove: (pts) => this.mv.transformMove(pts),
-      transformEnd: (opts) => this.mv.transformEnd(opts),
+      transformStart: (pts) => {
+        this.closePopovers();
+        // One finger going down in Move might be a tap (pick a place for directions, name a country) —
+        // unless it is stopping a moving map.
+        const map = this.mv.map;
+        const moving = map._animatingZoom || (map._panAnim && map._panAnim._inProgress) || !!map._flyToFrame;
+        this.tapCand = !this.mv.gesture && !moving && pts.length === 1
+          ? { x: pts[0].x, y: pts[0].y, t: performance.now(), ll: map.containerPointToLatLng([pts[0].x, pts[0].y]) } : null;
+        this.mv.transformStart(pts);
+      },
+      transformMove: (pts) => {
+        const c = this.tapCand;
+        if (c && (pts.length !== 1 || Math.hypot(pts[0].x - c.x, pts[0].y - c.y) > 12)) this.tapCand = null;
+        this.mv.transformMove(pts);
+      },
+      transformEnd: (opts = {}) => {
+        const c = this.tapCand;
+        if (opts.restart || opts.cancelled) this.tapCand = null;
+        this.mv.transformEnd(opts);
+        if (!opts.restart && !opts.cancelled && c) {
+          this.tapCand = null;
+          if (performance.now() - c.t < 600) this.onMapTap(c);
+        }
+      },
     };
   }
 
@@ -501,6 +561,7 @@ export class Editor {
     this.units = this.units === 'imperial' ? 'metric' : 'imperial';
     if (this.measureMeters !== undefined) this.measureText.textContent = formatDistance(this.measureMeters, this.units);
     if (this.trail) this.renderWalk();
+    this.directions.renderChip();
     this.savePrefs();
   }
   clearMeasure() {
@@ -617,6 +678,7 @@ export class Editor {
   redo() { if (this.history.redo()) this.afterChange(); }
   afterChange() {
     this.drawing.sync(this.doc.items);
+    this.updateRouteAttribution();
     this.renderHistory();
     this.saver.schedule(AUTOSAVE_MS);
   }
@@ -637,14 +699,108 @@ export class Editor {
     this.saver.schedule(AUTOSAVE_MS);
   }
 
-  toggleBase() {
-    this.doc.base = this.doc.base === 'satellite' ? 'street' : 'satellite';
-    this.mv.setBase(this.doc.base);
-    this.drawing.setHalo(this.doc.base === 'satellite', this.doc.items);
-    if (this.trail) this.trail.layer.setHalo(this.doc.base === 'satellite');
-    if (this.measureLayer) this.measureLayer.setHalo(this.doc.base === 'satellite');
-    this.renderTitle();
+  // ---- Layers -----------------------------------------------------------------
+  openLayers() {
+    const open = this.layerPanel.isOpen;
+    this.closePopovers();
+    if (!open) { this.layerPanel.render(this.doc); this.layerPanel.toggle(); }
+  }
+
+  /** Show the document's base map, overlays and history layer. */
+  applyLayers() {
+    const d = this.doc;
+    this.mv.setBase(d.base);
+    // Modern names rest while the historical map is on (they'd clash).
+    this.mv.setOverlays({ roads: d.overlays.roads, places: d.overlays.places && !d.history.on });
+    const halo = d.base === 'satellite';
+    this.drawing.setHalo(halo, d.items);
+    if (this.trail) this.trail.layer.setHalo(halo);
+    if (this.measureLayer) this.measureLayer.setHalo(halo);
+    const attr = this.mv.map.attributionControl;
+    if (d.history.on) {
+      if (!this.histAttr) { attr.addAttribution(HISTORY_ATTRIBUTION); this.histAttr = true; }
+      const b = this.borders;
+      if (!b.on || (b.year !== d.history.year && b.loadingYear !== d.history.year)) b.show(d.history.year);
+    } else {
+      if (this.histAttr) { attr.removeAttribution(HISTORY_ATTRIBUTION); this.histAttr = false; }
+      if (this.borders.on) this.borders.hide();
+    }
+    if (this.layerPanel.isOpen) this.layerPanel.render(d);
+  }
+
+  layersChanged() {
+    this.applyLayers();
     this.saver.schedule(AUTOSAVE_MS);
+  }
+
+  setBase(key) {
+    if (typeof key !== 'string' || !Object.hasOwn(LAYERS, key) || !this.doc) return;
+    this.doc.base = key;
+    this.layersChanged();
+  }
+
+  setOverlay(key, on) {
+    if (typeof key !== 'string' || !Object.hasOwn(OVERLAYS, key) || !this.doc) return;
+    this.doc.overlays[key] = !!on;
+    this.layersChanged();
+  }
+
+  setHistory(on) {
+    if (!this.doc) return;
+    this.doc.history.on = !!on;
+    // The street map is busy with today's borders and names; plain terrain suits history better.
+    if (on && this.doc.base === 'street') { this.doc.base = 'terrain'; this.autoTerrain = true; }
+    else if (!on && this.autoTerrain && this.doc.base === 'terrain') { this.doc.base = 'street'; this.autoTerrain = false; }
+    if (on) toast(`Countries in ${formatYear(this.doc.history.year)}. Use the arrows to travel in time.`, 3000);
+    this.layersChanged();
+  }
+
+  setHistoryYear(year, { now }) {
+    if (!this.doc) return;
+    this.doc.history.year = nearestYear(year);
+    this.saver.schedule(AUTOSAVE_MS);
+    this.layerPanel.renderYear(this.doc.history.year);
+    clearTimeout(this.yearTimer);
+    const load = () => { if (this.doc && this.doc.history.on) this.borders.setYear(this.doc.history.year); };
+    if (now) load(); else this.yearTimer = setTimeout(load, 350); // tapping the arrows quickly skips the years in between
+  }
+
+  onHistoryLoading(on, year, err) {
+    this.layerPanel.setLoading(on);
+    if (err) {
+      toast('Couldn’t load that year’s map. Check the internet and try again.', 3500);
+      // Show the year that is actually on screen.
+      if (this.doc && this.borders.year !== null) {
+        this.doc.history.year = this.borders.year;
+        this.layerPanel.renderYear(this.borders.year);
+        this.saver.schedule(AUTOSAVE_MS);
+      }
+    }
+  }
+
+  /** Routing credit while a road/walk route is previewed or drawn (FOSSGIS / OSRM policy). */
+  updateRouteAttribution() {
+    const want = this.directions.showsOsrm || !!(this.doc && this.doc.items.some((i) => i.src === 'osrm'));
+    this.mv.routeCredit = want;
+    if (want === !!this.routeAttr) return;
+    this.routeAttr = want;
+    const a = this.mv.map.attributionControl;
+    if (want) a.addAttribution(ROUTE_ATTRIBUTION); else a.removeAttribution(ROUTE_ATTRIBUTION);
+  }
+
+  /** A quick one-finger tap in Move. */
+  onMapTap(p) {
+    if (this.directions.onMapTap(p)) return;
+    if (this.doc && this.doc.history.on && this.borders.features.length) {
+      const name = this.borders.identify(p.ll || this.mv.map.containerPointToLatLng([p.x, p.y]));
+      if (name) toast(`${name} · ${formatYear(this.borders.year)}`, 2500);
+    }
+  }
+
+  openDirections() {
+    const open = this.directions.isOpen;
+    this.closePopovers();
+    if (!open) this.directions.open();
   }
 
   onViewChanged() {
@@ -654,9 +810,9 @@ export class Editor {
   }
 
   openFind() {
-    this.stampPop.hidden = true;
-    this.shapePop.hidden = true;
-    this.findPanel.hidden = !this.findPanel.hidden;
+    const open = !this.findPanel.hidden;
+    this.closePopovers();
+    this.findPanel.hidden = open;
     if (!this.findPanel.hidden) this.findInput.focus();
   }
 
@@ -712,19 +868,19 @@ function round(ll) {
   return [Math.round(ll.lat * 1e7) / 1e7, Math.round(ll.lng * 1e7) / 1e7];
 }
 
-export function formatDistance(m, units) {
-  if (units === 'imperial') {
-    const ft = m * 3.28084;
-    if (ft < 1000) return `${Math.round(ft / 10) * 10 || Math.round(ft)} feet`;
-    const mi = m / 1609.344;
-    return `${mi < 10 ? mi.toFixed(2) : mi.toFixed(1)} miles`;
-  }
-  if (m < 1000) return `${Math.round(m)} meters`;
-  const km = m / 1000;
-  return `${km < 10 ? km.toFixed(2) : km.toFixed(1)} km`;
-}
+export { formatDistance };
 
 export function newMapDoc(name, view) {
   const now = Date.now();
-  return { id: newId('m'), name, createdAt: now, updatedAt: now, view: { ...view }, base: 'street', items: [], thumb: null };
+  return normalizeDoc({ id: newId('m'), name, createdAt: now, updatedAt: now, view: { ...view }, base: 'street', items: [], thumb: null });
+}
+
+/** Fill in layer settings for maps made before v1.2 (and repair odd values). */
+export function normalizeDoc(doc) {
+  if (typeof doc.base !== 'string' || !Object.hasOwn(LAYERS, doc.base)) doc.base = 'street';
+  const o = doc.overlays && typeof doc.overlays === 'object' ? doc.overlays : {};
+  doc.overlays = { roads: o.roads === true, places: o.places === true };
+  const h = doc.history && typeof doc.history === 'object' ? doc.history : {};
+  doc.history = { on: h.on === true, year: nearestYear(Number.isFinite(h.year) ? h.year : HISTORY_DEFAULT_YEAR) };
+  return doc;
 }

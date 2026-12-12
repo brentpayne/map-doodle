@@ -262,3 +262,60 @@ Everything in §12 is built, except offline map areas, because OSM's tile policy
 - **Parent lock:** a 4-digit PIN in meta `parentPin` is required for Delete.
 - **Dark theme:** `prefers-color-scheme`.
 - **Rendering:** one `paintStroke` (`js/ink.js`) draws both the screen (`InkLine` canvas layer) and the exported PNG.
+
+## 14. v1.2 design: layers, history, better search, directions (2026-12-12)
+The parent asked for: search for cities, countries and locations; roads; historic maps and countries; and directions by road, walking, sailing and flying. **No signups.** Every source below was checked live with CORS today.
+
+### Layers (the top-bar "Satellite" toggle becomes a **Layers** popover)
+- **Base**, one of:
+  - Street (OSM).
+  - Satellite (Esri World_Imagery).
+  - **Terrain** (Esri World_Terrain_Base, native z≤13, no labels; a clean background for history).
+- **Overlays**, any combination, in a custom pane at z 250 (above base tiles, below history and drawings):
+  - **Roads** (Esri Reference/World_Transportation).
+  - **Countries & names** (Esri Reference/World_Boundaries_and_Places).
+- Stored per map: `doc.base` adds 'terrain'; new `doc.overlays = {roads, places}` and `doc.history = {on, year}`.
+
+### History: countries through time
+- **Data:** aourednik/historical-basemaps GeoJSON, 59 snapshot years from 123000 BC to 2012 (1–3.5 MB each). Fetched at runtime from jsDelivr, pinned to commit 2bc211ee…, and cached by the SW (cache-first, runtime cache). GPL-3.0; we don't redistribute it. Attribution: "Historical borders: historical-basemaps (A. Ourednik), approximate".
+- **Rendering:**
+  - Polygons on their own canvas renderer in pane 'history' (z 350): pastel fill from a hash of NAME at 35%, 1 px dark border.
+  - Labels are DOM markers in pane z 380 (pointer-events none), shown only when the feature's on-screen bbox is wider than its label. They are refreshed on zoomend.
+- **Controls** in the Layers popover: History on/off; a year stepper (◀ year ▶, ≥56 px); a range slider over the snapshot list. Years are shown as "500 BC" / "1914".
+  - Turning History on while on Street switches the base to Terrain, which the user can switch back.
+- **Tap to identify:** in the Move tool, a tap (a transform with no movement) on a history polygon toasts "Roman Empire · in 100 AD" (point-in-polygon on the loaded features).
+
+### Search
+- Results show a type chip: Country, State, City, Town, Village, Landmark, or category · type.
+- Results use `accept-language` set to the device language. A country result fits its bbox.
+- Placeholder: "Search for a city, country or place". Still submit-only, at most 1 request per second (Nominatim policy).
+
+### Directions (new top-bar button)
+- **Panel:**
+  - From and To fields. Each has "Me" (geolocation) and "Pick on map" (the next tap on the map sets it; a banner says so).
+  - Typed names are geocoded with the first Nominatim result, and the resolved name is shown.
+  - Mode buttons: 🚗 Car, 🚶 Walk, 🚲 Bike, ⛵ Sail, ✈️ Fly. "Go" computes the route.
+- **Result:**
+  - A preview line (thick, haloed, colour per mode) with start and end pins, and a chip such as "🚗 412 km · about 4 h 30 min".
+  - **Add to map** commits a stroke item (dashed for Sail and Fly) plus 🚩/📍 stickers, as one undo step. **Clear** removes the preview.
+- **Car, Walk, Bike:** routing.openstreetmap.de/routed-{car,foot,bike} (OSRM v5).
+  - Policy: at most 1 request per second, attribution, and a "fix the map" link. Attribution "Routes: FOSSGIS / OSRM, © OpenStreetMap" plus a link to openstreetmap.org/fixthemap, shown while a route is displayed.
+  - `overview=full` under 300 km straight-line, otherwise `simplified`.
+  - NoRoute (e.g. across an ocean) gives a plain message suggesting Sail or Fly.
+- **Sail:**
+  - Eurostat searoute "marnet_plus_50km" sea-lane network (EUPL-1.2), converted once offline from GPKG to a compact JSON graph, vendored at app/data/marnet.json with its licence notice, and loaded lazily.
+  - The browser runs Dijkstra (A*) with a binary heap. Start and end snap to the nearest network node, joined by a straight dashed connector from the land point. The route is unwrapped across the antimeridian.
+  - Time at sailboat speed (6 kn), also shown for a ship (20 kn): "about 9 days by sailboat (3 days by ship)".
+- **Fly:** a great-circle path (64 slerp points, unwrapped). Time is distance ÷ 850 km/h + 30 min.
+- **Units:** follow the measure units setting.
+
+### Export
+- **Tiles:** collected from every pane, sorted by pane z-index, then zoom level, then DOM order.
+- **History:** the history canvas is drawn in by its screen rect, and visible labels by fillText.
+- **Attribution:** burned in from the active layers.
+
+### Not doing
+Old scanned map imagery (David Rumsey, NLS and similar) needs API keys. It is an optional later add with a parent signup.
+
+### v1.2 as built (2026-12-12)
+§14 was implemented with all of Fable's design-review points. The code review then found one blocker: Terrain served "no data" tiles above z9 outside the US, so `maxNativeZoom` is now 9. Its 7 should-fixes are also done: the history year race, cancelled touches being read as taps, Pencil "Tap map", stale Go requests, the `toString` base check on restore, the routing credit kept while route strokes exist (`src: 'osrm'`), and the nits. The Bike mode was dropped.

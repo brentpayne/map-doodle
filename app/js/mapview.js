@@ -1,6 +1,6 @@
 // Leaflet setup and our own pan/pinch (Leaflet's touch handlers are off so that
 // drawing and map movement share one pointer state machine; see gestures.js).
-import { LAYERS } from './config.js';
+import { LAYERS, OVERLAYS } from './config.js';
 
 const L = window.L;
 
@@ -26,17 +26,32 @@ export class MapView {
     });
     this.map.attributionControl.setPrefix(false);
     this.renderer = L.canvas({ padding: 0.1 }) // big padding exceeds iOS canvas limits on large iPads;
+    this.renderers = [this.renderer];
+    // Stacking: base tiles (200) < overlay tiles (250) < historical borders (350) < labels (380) < drawing (400).
+    const pane = (name, z) => { const p = this.map.createPane(name); p.style.zIndex = String(z); return p; };
+    pane('overlays', 250).style.pointerEvents = 'none';
+    pane('history', 350).style.pointerEvents = 'none';
+    pane('historyLabels', 380).style.pointerEvents = 'none';
     this.layers = {};
     for (const [key, def] of Object.entries(LAYERS)) {
       this.layers[key] = L.tileLayer(def.url, def.options);
+      this.layers[key].on('tileerror', () => this.onTileError(key));
+      this.layers[key].on('tileload', () => { if (key === this.base) this.tileErrors = 0; });
     }
+    this.overlays = {};
+    for (const [key, def] of Object.entries(OVERLAYS)) this.overlays[key] = L.tileLayer(def.url, { ...def.options, pane: 'overlays' });
+    this.overlayOn = {};
     this.base = null;
+    this.onBaseFailed = null; // set by the editor
     // Long drags and flings can outrun the canvas padding: repaint when the view leaves the painted area.
     this.map.on('move', () => {
-      const r = this.renderer, map = this.map;
-      if (!r._bounds || map._animatingZoom || r._zoom !== map.getZoom()) return;
+      const map = this.map;
+      if (map._animatingZoom) return;
       const a = map.containerPointToLayerPoint([0, 0]), b = map.containerPointToLayerPoint(map.getSize());
-      if (!r._bounds.contains(a) || !r._bounds.contains(b)) r._update();
+      for (const r of this.renderers) {
+        if (!r._map || !r._bounds || r._zoom !== map.getZoom()) continue;
+        if (!r._bounds.contains(a) || !r._bounds.contains(b)) r._update();
+      }
     });
     this.tileErrors = 0;
     this.gesture = null;
@@ -44,13 +59,30 @@ export class MapView {
   }
 
   setBase(key) {
-    if (!this.layers[key]) key = 'street';
+    if (typeof key !== 'string' || !Object.hasOwn(this.layers, key)) key = 'street';
     if (this.base === key) return;
     if (this.base) this.map.removeLayer(this.layers[this.base]);
     this.base = key;
+    this.tileErrors = 0;
     const layer = this.layers[key];
     layer.addTo(this.map);
     layer.bringToBack();
+  }
+
+  /** The keyless Esri layers have no guarantee: if one keeps failing while we're online, tell the editor. */
+  onTileError(key) {
+    if (key !== this.base || key === 'street' || navigator.onLine === false) return;
+    if (++this.tileErrors === 12 && this.onBaseFailed) this.onBaseFailed(key);
+  }
+
+  /** overlays: { roads: bool, places: bool } */
+  setOverlays(want) {
+    for (const [key, layer] of Object.entries(this.overlays)) {
+      const on = !!(want && want[key]);
+      if (on === !!this.overlayOn[key]) continue;
+      this.overlayOn[key] = on;
+      if (on) layer.addTo(this.map); else this.map.removeLayer(layer);
+    }
   }
 
   setView(view) {

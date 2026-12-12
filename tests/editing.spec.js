@@ -81,7 +81,9 @@ test.describe('editing', () => {
   test('8. reload restores map, view, base layer and drawing; hidden flushes at once', async ({ page }) => {
     await setTool(page, 'pen');
     await drag(page, { from: [200, 200], to: [500, 300] });
-    await page.click('[data-act="layer"]');
+    await page.click('[data-act="layers"]');
+    await page.click('[data-base="satellite"]');
+    await page.click('[data-act="layers"]'); // close
     await page.click('[data-act="zoom-in"]');
     await sleep(400);
     const before = await state(page);
@@ -99,7 +101,8 @@ test.describe('editing', () => {
     expect(after.view.zoom).toBe(before.view.zoom);
     expect(after.view.lat).toBeCloseTo(before.view.lat, 4);
     expect(await page.evaluate(() => window.__md.editor.doc.base)).toBe('satellite');
-    await expect(page.locator('[data-act="layer"] .lbl')).toHaveText('Street');
+    await page.click('[data-act="layers"]');
+    await expect(page.locator('[data-base="satellite"]')).toHaveClass(/active/);
   });
 
   test('9. search moves the map to the chosen place', async ({ page }) => {

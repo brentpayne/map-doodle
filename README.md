@@ -21,7 +21,16 @@ Draw on real maps (street or satellite) on an iPad. It's a home-screen web app w
 - **Walk** records a dashed GPS trail while you walk. Keep the app open on screen; it stays awake while recording.
 - On **Satellite**, lines get an outline so they stand out.
 - Undo and Redo go back up to 100 steps. **Clear** asks first, and you can undo it.
-- **Find** searches for places. **Me** jumps to your location. **Share** makes a picture.
+- **Find** searches for cities, countries and places, and says what each result is (City, Country, Landmark…). **Me** jumps to your location. **Share** makes a picture.
+- **Route** gives directions between two places (typed, your location, or tapped on the map):
+  - 🚗 **Car** and 🚶 **Walk** follow real roads and paths.
+  - ⛵ **Sail** follows sea lanes (with sailboat and ship times).
+  - ✈️ **Fly** takes the great-circle path.
+  - **Add to map** turns the route into a drawing; Undo takes it away.
+- **Layers**:
+  - Base map: **Street**, **Satellite** or **Terrain**.
+  - **Roads** and **Countries & names** on top.
+  - **Countries in history**: borders from 123,000 BC to 2010; use the arrows or the slider to travel in time, and tap a country (in Move) to see its name.
 - **Maps** screen:
   - **Copy** a map.
   - **Send** one map to another iPad (AirDrop or Files), where you open it with **Restore**.
@@ -31,7 +40,10 @@ Draw on real maps (street or satellite) on an iPad. It's a home-screen web app w
 
 ## Map data
 - Street tiles: © OpenStreetMap contributors (tile usage policy: light personal use, no bulk download).
-- Satellite: Esri World Imagery, used without a key for personal, low-volume use. To make it fully above board, get a free ArcGIS key and change `LAYERS.satellite` in `app/js/config.js`.
+- Satellite: Esri World Imagery, used without a key for personal, low-volume use. To make it fully above board, get a free ArcGIS key and change `LAYERS.satellite` in `app/js/config.js`. The same applies to Terrain, Roads and Countries & names (Esri layers, keyless).
+- Countries in history: [historical-basemaps](https://github.com/aourednik/historical-basemaps) (GPL-3.0), loaded at runtime from jsDelivr at a pinned commit. Borders long ago are approximate.
+- Car and walking directions: FOSSGIS routing servers (OSRM, OpenStreetMap data), at most one request per second, credited on screen.
+- Sea lanes: Eurostat [searoute](https://github.com/eurostat/searoute) network (EUPL-1.2), converted by `tools/build_marnet.py` into `app/data/marnet.json` (licence in `app/data/`).
 
 ## Develop
 ```
@@ -52,4 +64,6 @@ See `docs/design.md` §9. On top of that, check these, which automated tests can
 - Back up, then open the file in Files.
 - Use Walk outdoors for a few minutes and check the trail looks right.
 - Press lightly, then hard, with a Pencil and check the line gets thicker.
+- Turn on Countries in history and tap through a few years; check it stays smooth when you pan.
+- Get directions with "Tap map" using a finger, then using the Pencil.
 - Hand the iPad to your son for five minutes and watch.

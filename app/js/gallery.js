@@ -2,6 +2,7 @@
 import { store, newId } from './store.js';
 import { el, btn, icon, escapeHtml, confirmDialog, promptDialog, toast, infoDialog } from './ui.js';
 import { shareFile } from './exporter.js';
+import { normalizeDoc } from './editor.js';
 
 export class Gallery {
   constructor(root, { onOpen, onNew }) {
@@ -158,8 +159,13 @@ export class Gallery {
     let count = 0;
     for (const m of data.maps) {
       if (!validMap(m)) continue;
-      const doc = { ...m, items: m.items.filter(validItem), base: m.base === 'satellite' ? 'satellite' : 'street', thumb: null };
-      if (existing.has(doc.id)) { doc.id = newId('m'); doc.name = `${m.name} (restored)`; }
+      // Only known fields, each checked: files can come from anywhere.
+      const doc = normalizeDoc({
+        id: m.id, name: m.name.slice(0, 60), createdAt: Number.isFinite(m.createdAt) ? m.createdAt : Date.now(), updatedAt: Date.now(),
+        view: { lat: m.view.lat, lng: m.view.lng, zoom: m.view.zoom }, base: m.base, overlays: m.overlays, history: m.history,
+        items: m.items.filter(validItem), thumb: null,
+      });
+      if (existing.has(doc.id)) { doc.id = newId('m'); doc.name = `${doc.name} (restored)`; }
       await store.putMap(doc);
       count++;
     }
@@ -188,6 +194,7 @@ function validItem(i) {
   }
   if (i.t !== 'stroke' || !isColor(i.color) || !Number.isFinite(i.width) || !Array.isArray(i.pts) || !i.pts.length || !i.pts.every(isLL)) return false;
   i.width = clamp(i.width, 1, 40);
+  if (i.src !== undefined && i.src !== 'osrm') delete i.src;
   if (i.pr && !(Array.isArray(i.pr) && i.pr.length === i.pts.length && i.pr.every(Number.isFinite))) delete i.pr;
   return true;
 }

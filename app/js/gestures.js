@@ -35,7 +35,7 @@ export class GestureController {
       if (this.drawing && this.drawing.pointerType === 'pen') return;
       // Palm-first writing: whatever the palm started (a stroke or a pan) is undone and its touches ignored.
       if (this.drawing) { this.drawing = null; this.h.drawDiscard(); }
-      if (this.transforming) { this.transforming = false; this.h.transformEnd(); }
+      if (this.transforming) { this.transforming = false; this.h.transformEnd({ cancelled: true }); }
       for (const id of this.pointers.keys()) this.ignored.add(id);
       this.pointers.clear();
       this.locked = false;
@@ -98,7 +98,7 @@ export class GestureController {
       if (this.transforming) {
         if (this.pointers.size === 0) {
           this.transforming = false;
-          this.h.transformEnd();
+          this.h.transformEnd(cancelled ? { cancelled: true } : undefined);
         } else {
           this.restartTransform();
         }
@@ -141,7 +141,7 @@ export class GestureController {
       if (d.len >= DISCARD_PX) this.h.drawEnd({ x: d.lx, y: d.ly, tap: false, interrupted: true });
       else this.h.drawDiscard();
     }
-    if (this.transforming) { this.transforming = false; this.h.transformEnd(); }
+    if (this.transforming) { this.transforming = false; this.h.transformEnd({ cancelled: true }); }
     this.pointers.clear();
     this.ignored.clear();
     this.locked = false;

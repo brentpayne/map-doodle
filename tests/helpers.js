@@ -2,22 +2,58 @@ const path = require('path');
 const fs = require('fs');
 
 const TILE = fs.readFileSync(path.join(__dirname, 'fixtures', 'tile.png'));
-const SEARCH = JSON.stringify([
-  { display_name: 'Eiffel Tower, Paris, France', lat: '48.8582599', lon: '2.2945006', boundingbox: ['48.8574753', '48.8590453', '2.2933119', '2.2956897'] },
-  { display_name: 'Paris, Texas, USA', lat: '33.6609', lon: '-95.5555', boundingbox: ['33.6', '33.7', '-95.6', '-95.5'] },
-]);
+const PLACES = {
+  paris: [
+    { name: 'Eiffel Tower', display_name: 'Eiffel Tower, Paris, France', addresstype: 'attraction', category: 'tourism', type: 'attraction', lat: '48.8582599', lon: '2.2945006', boundingbox: ['48.8574753', '48.8590453', '2.2933119', '2.2956897'] },
+    { name: 'Paris', display_name: 'Paris, Texas, USA', addresstype: 'town', category: 'place', type: 'town', lat: '33.6609', lon: '-95.5555', boundingbox: ['33.6', '33.7', '-95.6', '-95.5'] },
+  ],
+  france: [{ name: 'France', display_name: 'France', addresstype: 'country', category: 'boundary', type: 'administrative', lat: '46.6', lon: '1.88', boundingbox: ['-50.2', '51.3', '-178.3', '172.3'] }],
+  italy: [{ name: 'Italy', display_name: 'Italy', addresstype: 'country', category: 'boundary', type: 'administrative', lat: '42.6', lon: '12.67', boundingbox: ['35.2', '47.1', '6.6', '18.8'] }],
+  london: [{ name: 'London', display_name: 'London, Greater London, England, United Kingdom', addresstype: 'city', category: 'place', type: 'city', lat: '51.5074', lon: '-0.1278', boundingbox: ['51.28', '51.69', '-0.51', '0.33'] }],
+  'new york': [{ name: 'New York', display_name: 'New York, United States', addresstype: 'city', category: 'place', type: 'city', lat: '40.7128', lon: '-74.006', boundingbox: ['40.47', '40.92', '-74.26', '-73.70'] }],
+  'los angeles': [{ name: 'Los Angeles', display_name: 'Los Angeles, California, United States', addresstype: 'city', category: 'place', type: 'city', lat: '34.0537', lon: '-118.2428', boundingbox: ['33.70', '34.34', '-118.67', '-118.15'] }],
+  tokyo: [{ name: 'Tokyo', display_name: 'Tokyo, Japan', addresstype: 'city', category: 'place', type: 'city', lat: '35.6812', lon: '139.7671', boundingbox: ['35.5', '35.9', '139.5', '139.9'] }],
+  denver: [{ name: 'Denver', display_name: 'Denver, Colorado, United States', addresstype: 'city', category: 'place', type: 'city', lat: '39.7392', lon: '-104.9903', boundingbox: ['39.61', '39.91', '-105.11', '-104.60'] }],
+  oxford: [{ name: 'Oxford', display_name: 'Oxford, England, United Kingdom', addresstype: 'city', category: 'place', type: 'city', lat: '51.752', lon: '-1.2577', boundingbox: ['51.71', '51.80', '-1.33', '-1.18'] }],
+};
+const searchBody = (url) => {
+  const q = decodeURIComponent((new URL(url).searchParams.get('q') || '')).toLowerCase().trim();
+  return JSON.stringify(PLACES[q] || PLACES.paris);
+};
+
+// Countries-in-history fixture: two named countries side by side and an unnamed area.
+const box = (w, s, e, n) => [[[[w, s], [e, s], [e, n], [w, n], [w, s]]]];
+const historyBody = (url) => {
+  const year = (url.match(/world_(bc)?(\d+)\.geojson/) || []).slice(1).join('');
+  return JSON.stringify({ type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { NAME: `Testland ${year}` }, geometry: { type: 'MultiPolygon', coordinates: box(-110, 30, -90, 45) } },
+    { type: 'Feature', properties: { NAME: 'Otherland' }, geometry: { type: 'MultiPolygon', coordinates: box(-90, 30, -70, 45) } },
+    { type: 'Feature', properties: { NAME: null }, geometry: { type: 'MultiPolygon', coordinates: box(-110, 45, -70, 55) } },
+  ] });
+};
+
+// OSRM fixture: a three-point route; "no route" when the ends are an ocean apart.
+const routeBody = (url) => {
+  const m = url.match(/driving\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)/);
+  const [, lng1, lat1, lng2, lat2] = m.map(Number);
+  if (Math.abs(lng1 - lng2) > 40) return JSON.stringify({ code: 'NoRoute', message: 'Impossible route between points' });
+  const mid = [(lng1 + lng2) / 2 + 0.05, (lat1 + lat2) / 2 + 0.05];
+  return JSON.stringify({ code: 'Ok', routes: [{ distance: 19000, duration: 1500, geometry: { type: 'LineString', coordinates: [[lng1, lat1], mid, [lng2, lat2]] } }] });
+};
 
 /** Route all third-party traffic to fixtures; record any unexpected hosts. */
 async function routeNetwork(page) {
   const external = [];
+  const requests = (page.__requests = []);
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => {
     const url = route.request().url();
     if (/tile\.openstreetmap\.org|arcgisonline\.com/.test(url)) {
       return route.fulfill({ status: 200, contentType: 'image/png', body: TILE, headers: { 'Access-Control-Allow-Origin': '*' } });
     }
-    if (/nominatim\.openstreetmap\.org/.test(url)) {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: SEARCH, headers: { 'Access-Control-Allow-Origin': '*' } });
-    }
+    const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', body, headers: { 'Access-Control-Allow-Origin': '*' } });
+    if (/nominatim\.openstreetmap\.org/.test(url)) return json(searchBody(url));
+    if (/cdn\.jsdelivr\.net\/gh\/aourednik\/historical-basemaps/.test(url)) { requests.push(url); return json(historyBody(url)); }
+    if (/routing\.openstreetmap\.de/.test(url)) { requests.push(url); return json(routeBody(url)); }
     external.push(url);
     return route.abort();
   });
