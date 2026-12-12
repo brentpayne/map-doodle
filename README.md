@@ -22,6 +22,7 @@ Draw on real maps (street or satellite) on an iPad. It's a home-screen web app w
 - On **Satellite**, lines get an outline so they stand out.
 - Undo and Redo go back up to 100 steps. **Clear** asks first, and you can undo it.
 - **Find** searches for cities, countries and places, and says what each result is (City, Country, Landmark…). **Me** jumps to your location. **Share** makes a picture.
+- **Find → On this map** finds restaurants, cafés, ice cream, churches, schools, playgrounds, parks, museums (or any word you type) on the part of the map you're looking at, and shows them as pins. Tap a pin for its name and **Keep this one**, or **Keep all** to stamp them on your drawing. Zoom in to a town first.
 - **Route** gives directions between two places (typed, your location, or tapped on the map):
   - 🚗 **Car** and 🚶 **Walk** follow real roads and paths.
   - ⛵ **Sail** follows sea lanes (with sailboat and ship times).

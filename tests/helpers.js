@@ -2,6 +2,7 @@ const path = require('path');
 const fs = require('fs');
 
 const TILE = fs.readFileSync(path.join(__dirname, 'fixtures', 'tile.png'));
+let requestsGlobal = [];
 const PLACES = {
   paris: [
     { name: 'Eiffel Tower', display_name: 'Eiffel Tower, Paris, France', addresstype: 'attraction', category: 'tourism', type: 'attraction', lat: '48.8582599', lon: '2.2945006', boundingbox: ['48.8574753', '48.8590453', '2.2933119', '2.2956897'] },
@@ -16,8 +17,24 @@ const PLACES = {
   denver: [{ name: 'Denver', display_name: 'Denver, Colorado, United States', addresstype: 'city', category: 'place', type: 'city', lat: '39.7392', lon: '-104.9903', boundingbox: ['39.61', '39.91', '-105.11', '-104.60'] }],
   oxford: [{ name: 'Oxford', display_name: 'Oxford, England, United Kingdom', addresstype: 'city', category: 'place', type: 'city', lat: '51.752', lon: '-1.2577', boundingbox: ['51.71', '51.80', '-1.33', '-1.18'] }],
 };
+// "On this map" searches: places spread inside the requested box.
+const areaBody = (u, q) => {
+  const [w, n, e, so] = u.searchParams.get('viewbox').split(',').map(Number);
+  const at = (i, k) => ({ lat: String(so + ((n - so) * (i + 1)) / (k + 1)), lon: String(w + ((e - w) * (i + 1)) / (k + 1)) });
+  if (q === 'church') {
+    return JSON.stringify([
+      { name: 'St Mary', display_name: 'St Mary, High Street', type: 'place_of_worship', category: 'amenity', addresstype: 'amenity', extratags: { religion: 'christian' }, ...at(0, 3) },
+      { name: 'Central Mosque', display_name: 'Central Mosque, Park Road', type: 'place_of_worship', category: 'amenity', addresstype: 'amenity', extratags: { religion: 'muslim' }, ...at(1, 3) },
+      { name: 'St John', display_name: 'St John, Mill Lane', type: 'place_of_worship', category: 'amenity', addresstype: 'amenity', extratags: { religion: 'christian' }, ...at(2, 3) },
+    ]);
+  }
+  if (q === 'restaurant') return JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: `Diner ${i}`, display_name: `Diner ${i}, Street`, type: 'restaurant', category: 'amenity', ...at(i, 40) })));
+  return '[]';
+};
 const searchBody = (url) => {
-  const q = decodeURIComponent((new URL(url).searchParams.get('q') || '')).toLowerCase().trim();
+  const u = new URL(url);
+  const q = decodeURIComponent((u.searchParams.get('q') || '')).toLowerCase().trim();
+  if (u.searchParams.get('bounded') === '1') { requestsGlobal.push(url); return areaBody(u, q); }
   return JSON.stringify(PLACES[q] || PLACES.paris);
 };
 
@@ -45,6 +62,7 @@ const routeBody = (url) => {
 async function routeNetwork(page) {
   const external = [];
   const requests = (page.__requests = []);
+  requestsGlobal = requests;
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => {
     const url = route.request().url();
     if (/tile\.openstreetmap\.org|arcgisonline\.com/.test(url)) {

@@ -166,7 +166,7 @@ input { -webkit-user-select: text; user-select: text; }
   text-shadow: 0 0 3px var(--halo), 0 0 3px var(--halo), 0 0 2px var(--halo), 1px 1px 2px var(--halo), -1px -1px 2px var(--halo);
 }
 .stamp:active { background: var(--accent-soft); }
-.find { top: 12px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); }
+.find { top: 12px; left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; }
 .find-form { display: flex; gap: var(--gap); align-items: center; }
 .find-form input {
   flex: 1; min-width: 0; height: var(--tap); padding: 0 14px; font-size: 18px;
@@ -335,3 +335,16 @@ input { -webkit-user-select: text; user-select: text; }
 .btn.opt.active, .btn.mode.active { background: var(--accent); color: #fff; }
 .btn.opt:disabled { opacity: .4; }
 .chip span.chip-main { display: inline-flex; align-items: center; }
+
+/* Find on this map */
+.find-form .big { min-width: 0; padding: 0 16px; }
+.area-cats h3 { margin: 14px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap); }
+.btn.cat { background: var(--bg); min-height: 64px; border-radius: 14px; }
+.md-pin { background: none; border: 0; pointer-events: none; }
+.md-pin span {
+  display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%;
+  background: #fff; font-size: 22px; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.45), 0 0 0 2px #fff;
+}
+.chip.area .big, .chip.area-one .big { min-width: 0; padding: 0 14px; font-size: 16px; }
+.chip.area, .chip.area-one { flex-wrap: wrap; max-width: 100%; }

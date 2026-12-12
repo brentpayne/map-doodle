@@ -319,3 +319,34 @@ Old scanned map imagery (David Rumsey, NLS and similar) needs API keys. It is an
 
 ### v1.2 as built (2026-12-12)
 §14 was implemented with all of Fable's design-review points. The code review then found one blocker: Terrain served "no data" tiles above z9 outside the US, so `maxNativeZoom` is now 9. Its 7 should-fixes are also done: the history year race, cancelled touches being read as taps, Pencil "Tap map", stale Go requests, the `toString` base check on restore, the routing credit kept while route strokes exist (`src: 'osrm'`), and the nits. The Bike mode was dropped.
+
+## 15. v1.3 design: search in this area (2026-12-12)
+**Request:** search for churches, restaurants and the like, and show them in the area on screen.
+
+**Source:**
+- Nominatim with `viewbox=<current map bounds>&bounded=1&limit=40`. Checked live: restaurant 40, church 28, playground 40, ice cream 40, museum 28, café 26, school 40 results in central London.
+- It goes through the existing search queue (1 request per second, cached). The cache key includes the box, rounded to 3 decimals.
+- Overpass was rejected: the main instance bans us outright, and its policy allows only one-off use.
+- Limitation: the "pizza" kind of cuisine search returns nothing, so the empty message suggests category words.
+
+**UI (in the existing Find panel):**
+- A two-button switch: 🌍 **Anywhere** | 🔍 **In this area**.
+  - It defaults to *In this area* when zoom ≥ 13, otherwise *Anywhere*, and remembers the last choice for the session.
+- In-area mode shows category chips, about 12 of them, each 56 px or more: Restaurants 🍽️, Cafés ☕, Ice cream 🍦, Churches ⛪, Schools 🏫, Playgrounds 🛝, Parks 🌳, Museums 🏛️, Shops 🛒, Hospitals 🏥, Libraries 📚, Toilets 🚻. Typed words work too.
+- Below zoom 10, the search is refused: "Zoom in closer to search this area."
+- Results:
+  - Emoji pins on the map in a `results` marker pane. They don't use pointer events; taps are hit-tested by the editor.
+  - A list in the panel (name, kind, street). Tapping a list item flies to it.
+  - The panel closes and a chip shows "⛪ 28 here" with **Search here** (re-run in the current view), **Keep on map**, and ✕.
+  - **Keep on map** commits a sticker per result as one undo step.
+- A tap on a pin in Move toasts its name and kind. Precedence: directions picking, then pins, then history identify.
+- The emoji comes from the chip category, or else from a type map (place_of_worship → 🛐, restaurant → 🍽️ …), or 📍.
+- Pins are cleared on a new map, on exit, or when ✕ is tapped.
+
+### v1.3 as built (2026-12-12)
+Changes from Fable's design review:
+- **Layout:** no Anywhere/In-this-area switch. The search box always searches anywhere; a separate **On this map** button and 8 category buttons search the view.
+- **Limits:** a minimum zoom of 12. The count shows "40+ … zoom in for more" when it hits the limit.
+- **Pins:** above the stamps, with a white disc behind each emoji. Religion-specific emoji (⛪🕌🕍🛕, else 🛐).
+- **Keeping pins:** **Keep all** adds stamps. Tapping a pin offers **Keep this one**, which adds the stamp plus its name, or the stamp only if the place has no name.
+- **Search here:** enabled only after the map moves. Requests that are superseded are never sent. Showing results switches to Move so that pins can be tapped.

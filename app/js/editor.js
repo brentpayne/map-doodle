@@ -1,7 +1,7 @@
 // The drawing screen: toolbars, gestures -> drawing ops, autosave, measuring, walk recording.
 import {
   PALETTE, WIDTHS, STAMP_SETS, STICKER_SIZE, AUTOSAVE_MS, VIEW_SAVE_MS, LAYERS, OVERLAYS, SHAPES, TEXT_SIZES,
-  TRAIL_MIN_STEP_M, TRAIL_MAX_ACCURACY_M, HISTORY_DEFAULT_YEAR, HISTORY_ATTRIBUTION, ROUTE_ATTRIBUTION,
+  TRAIL_MIN_STEP_M, TRAIL_MAX_ACCURACY_M, AREA_CATEGORIES, HISTORY_DEFAULT_YEAR, HISTORY_ATTRIBUTION, ROUTE_ATTRIBUTION,
 } from './config.js';
 import { GestureController } from './gestures.js';
 import { History } from './history.js';
@@ -14,6 +14,7 @@ import { searchPlaces } from './search.js';
 import { LayerPanel } from './layerpanel.js';
 import { HistoryBorders, nearestYear, formatYear } from './borders.js';
 import { Directions, resultButton, placeOf } from './directions.js';
+import { AreaSearch } from './areasearch.js';
 import { btn, el, icon, confirmDialog, promptDialog, infoDialog, toast, escapeHtml, formatDistance } from './ui.js';
 
 const L = window.L;
@@ -46,6 +47,8 @@ export class Editor {
     this.mv = new MapView(this.mapEl);
     this.borders = new HistoryBorders(this.mv, { onLoading: (on, year, err) => this.onHistoryLoading(on, year, err) });
     this.mv.history = this.borders; // for the picture export
+    this.area = new AreaSearch(this);
+    this.chips.append(this.area.chip, this.area.oneChip);
     this.mv.onBaseFailed = (key) => {
       toast(`The ${LAYERS[key].label} map isn’t loading right now, so here’s the Street map.`, 4000);
       this.setBase('street');
@@ -190,7 +193,17 @@ export class Editor {
     this.findInput = el('input', { type: 'search', placeholder: 'A city, country or place…', enterkeyhint: 'search', autocomplete: 'off', 'aria-label': 'Search for a city, country or place' });
     form.append(this.findInput,
       el('button', { type: 'submit', class: 'big primary', 'data-act': 'find-go' }, 'Search'),
+      el('button', { type: 'button', class: 'big', 'data-act': 'find-here', onclick: () => this.findHere({ q: this.findInput.value.trim() }) }, 'On this map'),
       el('button', { type: 'button', class: 'btn icon-only', 'aria-label': 'Close search', 'data-act': 'find-close', onclick: () => { panel.hidden = true; } }, icon('close')));
+    // Quick picks: things to find on the part of the map on screen.
+    const cats = el('div', { class: 'area-cats' });
+    cats.append(el('h3', {}, 'Find on this map'));
+    const grid = el('div', { class: 'cat-grid' });
+    for (const c of AREA_CATEGORIES) {
+      grid.append(el('button', { type: 'button', class: 'btn cat', 'data-cat': c.q, 'aria-label': `${c.label} on this map`, onclick: () => this.findHere(c) },
+        `<span class="opt-ic">${c.emoji}</span><span class="lbl">${escapeHtml(c.label)}</span>`));
+    }
+    cats.append(grid);
     this.findResults = el('div', { class: 'results' });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -213,8 +226,17 @@ export class Editor {
         this.findResults.innerHTML = '<p class="muted">Search isn’t working right now. Check the internet and try again.</p>';
       }
     });
-    panel.append(form, this.findResults);
+    panel.append(form, cats, this.findResults);
     return panel;
+  }
+
+  /** Search the part of the map on screen ("restaurants", "churches"…) and show pins. */
+  async findHere(query) {
+    if (!query.q) { this.findResults.innerHTML = '<p class="muted">Type what to look for (like “bakery” or “castle”), or tap one of the pictures.</p>'; return; }
+    this.findInput.blur();
+    const say = (t) => { this.findResults.innerHTML = t ? `<p class="muted">${escapeHtml(t)}</p>` : ''; };
+    const results = await this.area.run(query, say);
+    if (results && results.length && !this.findPanel.hidden) this.findPanel.hidden = true;
   }
 
   /** Fly to a search result; countries and big regions fit on screen whole. */
@@ -232,6 +254,7 @@ export class Editor {
     this.closePopovers();
     this.clearMeasure();
     this.directions.reset();
+    this.area.clear();
     normalizeDoc(doc);
     this.autoTerrain = false;
     this.doc = doc;
@@ -265,6 +288,7 @@ export class Editor {
       if (this.trail) this.stopWalk();
       this.clearMeasure();
       this.directions.reset();
+      this.area.clear();
       await this.finishSession();
       this.onExit();
     } finally { this.exiting = false; }
@@ -791,6 +815,7 @@ export class Editor {
   /** A quick one-finger tap in Move. */
   onMapTap(p) {
     if (this.directions.onMapTap(p)) return;
+    if (this.area.onMapTap(p)) return;
     if (this.doc && this.doc.history.on && this.borders.features.length) {
       const name = this.borders.identify(p.ll || this.mv.map.containerPointToLatLng([p.x, p.y]));
       if (name) toast(`${name} · ${formatYear(this.borders.year)}`, 2500);

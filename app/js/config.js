@@ -86,7 +86,34 @@ export const MODES = [
   { id: 'fly', emoji: '✈️', label: 'Fly', color: '#8e24aa', dash: true },
 ];
 
-export const SEARCH_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=0&q=';
+export const SEARCH_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=0';
+export const AREA_MIN_ZOOM = 12; // "On this map" needs a town-sized view or closer (40 results max)
+
+// Quick picks for "In this area": the word sent to search, and the pin emoji.
+export const AREA_CATEGORIES = [
+  { q: 'restaurant', label: 'Restaurants', emoji: '🍽️' },
+  { q: 'cafe', label: 'Cafés', emoji: '☕' },
+  { q: 'ice cream', label: 'Ice cream', emoji: '🍦' },
+  { q: 'church', label: 'Churches', emoji: '⛪' },
+  { q: 'school', label: 'Schools', emoji: '🏫' },
+  { q: 'playground', label: 'Playgrounds', emoji: '🛝' },
+  { q: 'park', label: 'Parks', emoji: '🌳' },
+  { q: 'museum', label: 'Museums', emoji: '🏛️' },
+];
+export const RELIGION_EMOJI = { christian: '⛪', muslim: '🕌', jewish: '🕍', hindu: '🛕', buddhist: '🛕', sikh: '🛐' };
+
+// Pin emoji for typed searches, by OSM type.
+export const TYPE_EMOJI = {
+  restaurant: '🍽️', fast_food: '🍔', cafe: '☕', ice_cream: '🍦', bakery: '🥐', pub: '🍺', bar: '🍸',
+  place_of_worship: '🛐', cathedral: '⛪', church: '⛪', chapel: '⛪', mosque: '🕌', synagogue: '🕍', temple: '🛕',
+  school: '🏫', kindergarten: '🏫', university: '🎓', college: '🎓', playground: '🛝', park: '🌳', garden: '🌷',
+  museum: '🏛️', gallery: '🖼️', attraction: '⭐', viewpoint: '👀', zoo: '🦁', aquarium: '🐠', theme_park: '🎢',
+  supermarket: '🛒', convenience: '🛒', mall: '🛍️', hospital: '🏥', clinic: '🏥', pharmacy: '💊', doctors: '🩺',
+  library: '📚', toilets: '🚻', cinema: '🎬', theatre: '🎭', swimming_pool: '🏊', sports_centre: '🏟️', stadium: '🏟️',
+  pitch: '⚽', hotel: '🏨', fuel: '⛽', parking: '🅿️', station: '🚉', bus_station: '🚌', police: '🚓',
+  fire_station: '🚒', post_office: '📮', bank: '🏦', castle: '🏰', ruins: '🏚️', monument: '🗿', memorial: '🗿',
+  beach: '🏖️', peak: '⛰️', bicycle_rental: '🚲', toy: '🧸', books: '📖', bicycle: '🚲',
+};
 
 export const PALETTE = [
   { name: 'Black', value: '#1d1d1f' },

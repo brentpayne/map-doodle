@@ -32,6 +32,7 @@ export class MapView {
     pane('overlays', 250).style.pointerEvents = 'none';
     pane('history', 350).style.pointerEvents = 'none';
     pane('historyLabels', 380).style.pointerEvents = 'none';
+    pane('results', 650).style.pointerEvents = 'none'; // search pins, above drawing and stamps
     this.layers = {};
     for (const [key, def] of Object.entries(LAYERS)) {
       this.layers[key] = L.tileLayer(def.url, def.options);

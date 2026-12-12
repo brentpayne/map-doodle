@@ -275,11 +275,113 @@ test.describe('v1.2 review fixes', () => {
   });
 });
 
+test.describe('v1.3 find on this map', () => {
+  test.beforeEach(async ({ page }) => { await openApp(page); });
+
+  const pinCenters = (page) => page.evaluate(() => [...document.querySelectorAll('.md-pin')].map((p) => {
+    const r = p.getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect();
+    return [r.left + r.width / 2 - m.left, r.top + r.height / 2 - m.top, p.textContent];
+  }));
+
+  test('churches on this map: pins with the right emoji, tap one, keep it with its name, keep the rest', async ({ page }) => {
+    await page.click('[data-act="find"]');
+    await page.click('[data-cat="church"]');
+    await expect(page.locator('.find .results')).toContainText('Zoom in closer');
+    await page.evaluate(() => window.__md.map.setView([51.5, -0.12], 14, { animate: false }));
+    await page.click('[data-cat="church"]');
+    await expect(page.locator('.md-pin')).toHaveCount(3);
+    await expect(page.locator('[data-panel="find"], .find')).toBeHidden();
+    await expect(page.locator('[data-chip="area"] .chip-main')).toHaveText('⛪ 3 churches here');
+    const req = page.__requests.find((u) => u.includes('bounded=1'));
+    expect(req).toContain('viewbox=');
+    expect(req).toContain('accept-language=en');
+    const pins = await pinCenters(page);
+    expect(pins.map((p) => p[2]).sort()).toEqual(['⛪', '⛪', '🕌']);
+    const mosque = pins.find((p) => p[2] === '🕌');
+    await tap(page, mosque[0] + 5, mosque[1] - 4);
+    await expect(page.locator('[data-chip="area-one"]')).toContainText('Central Mosque');
+    await page.click('[data-act="area-keep-one"]');
+    let s = await state(page);
+    expect(s.items.map((i) => i.t)).toEqual(['sticker', 'text']);
+    expect(s.items[0].emoji).toBe('🕌');
+    expect(s.items[1].text).toBe('Central Mosque');
+    await expect(page.locator('.md-pin')).toHaveCount(2);
+    await expect(page.locator('[data-chip="area"] .chip-main')).toHaveText('⛪ 2 churches here');
+    await page.click('[data-act="area-keep"]');
+    s = await state(page);
+    expect(s.items).toHaveLength(4);
+    expect(s.history.undo).toBe(2);
+    await expect(page.locator('.md-pin')).toHaveCount(0);
+    await page.click('[data-act="undo"]');
+    expect((await state(page)).items).toHaveLength(2);
+  });
+
+  test('40 results say "zoom in for more"; Search here wakes up after the map moves', async ({ page }) => {
+    await page.evaluate(() => window.__md.map.setView([51.5, -0.12], 14, { animate: false }));
+    await page.click('[data-act="find"]');
+    await page.click('[data-cat="restaurant"]');
+    await expect(page.locator('.md-pin')).toHaveCount(40);
+    await expect(page.locator('[data-chip="area"] .chip-main')).toHaveText('🍽️ 40+ restaurants · zoom in for more');
+    await expect(page.locator('[data-act="area-again"]')).toBeDisabled();
+    await page.evaluate(() => window.__md.map.panBy([200, 0], { animate: false }));
+    await expect(page.locator('[data-act="area-again"]')).toBeEnabled();
+    await page.click('[data-act="area-clear"]');
+    await expect(page.locator('.md-pin')).toHaveCount(0);
+  });
+
+  test('typed words search this map too; nothing found and empty box explain themselves', async ({ page }) => {
+    await page.evaluate(() => window.__md.map.setView([51.5, -0.12], 14, { animate: false }));
+    await page.click('[data-act="find"]');
+    await page.click('[data-act="find-here"]');
+    await expect(page.locator('.find .results')).toContainText('Type what to look for');
+    await page.fill('.find input', 'castle');
+    await page.click('[data-act="find-here"]');
+    await expect(page.locator('.find .results')).toContainText('No “castle” found on this part of the map');
+    const req = page.__requests.filter((u) => u.includes('bounded=1')).pop();
+    expect(req).not.toContain('accept-language');
+  });
+
+  test('showing pins switches to Move; tapping categories quickly sends only the last search', async ({ page }) => {
+    await setTool(page, 'pen');
+    await page.evaluate(() => window.__md.map.setView([51.5, -0.12], 14, { animate: false }));
+    // Three quick taps, before the first answer is back.
+    await page.evaluate(() => {
+      const ed = window.__md.editor;
+      ed.findHere({ q: 'restaurant', label: 'Restaurants', emoji: '🍽️' });
+      ed.findHere({ q: 'cafe', label: 'Cafés', emoji: '☕' });
+      ed.findHere({ q: 'church', label: 'Churches', emoji: '⛪' });
+    });
+    await expect(page.locator('[data-chip="area"] .chip-main')).toHaveText('⛪ 3 churches here');
+    await expect(page.locator('.md-pin')).toHaveCount(3);
+    expect((await state(page)).tool).toBe('hand');
+    const sent = page.__requests.filter((u) => u.includes('bounded=1'));
+    expect(sent.some((u) => u.includes('q=church'))).toBe(true);
+    expect(sent.some((u) => u.includes('q=cafe'))).toBe(false); // superseded while waiting its turn
+  });
+
+  test('odd OSM types never become a pin emoji', async ({ page }) => {
+    const out = await page.evaluate(async () => {
+      const { emojiFor } = await import('./js/areasearch.js');
+      return [emojiFor({ type: 'constructor', category: '__proto__' }), emojiFor({ type: 'place_of_worship', religion: 'toString' }), emojiFor({ type: 'cafe' }, '⛪')];
+    });
+    expect(out).toEqual(['📍', '🛐', '☕']);
+  });
+
+  test('pins are cleared when another map opens', async ({ page }) => {
+    await page.evaluate(() => window.__md.map.setView([51.5, -0.12], 14, { animate: false }));
+    await page.click('[data-act="find"]');
+    await page.click('[data-cat="church"]');
+    await expect(page.locator('.md-pin')).toHaveCount(3);
+    await page.click('[data-act="maps"]');
+    await expect(page.locator('.md-pin')).toHaveCount(0);
+  });
+});
+
 test('top bar fits, and the Layers and Directions panels fit on screen @portrait', async ({ page }, info) => {
   await openApp(page);
   const over = await page.evaluate(() => { const t = document.querySelector('.topbar'); return t.scrollWidth - t.clientWidth; });
   expect(over).toBeLessThanOrEqual(0);
-  for (const [act, sel] of [['layers', '.layerpop'], ['route', '.directions']]) {
+  for (const [act, sel] of [['layers', '.layerpop'], ['route', '.directions'], ['find', '.find']]) {
     await page.click(`[data-act="${act}"]`);
     if (act === 'layers') await page.click('[data-act="history"]');
     const r = await page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, r: b.right, b: b.bottom, w: innerWidth, h: innerHeight }; }, sel);
