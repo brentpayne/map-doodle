@@ -44,8 +44,8 @@ export class GestureController {
     }
     // A primary touch means no other touches are down: drop pointers whose 'up' we never saw.
     if (e.isPrimary && e.pointerType === 'touch' && this.pointers.size) this.reset();
-    if (this.drawing && this.drawing.pointerType === 'pen') {
-      this.ignored.add(e.id);
+    if ((this.drawing && this.drawing.pointerType === 'pen') || e.t - (this.lastPenT || -1e9) < 1000) {
+      this.ignored.add(e.id); // palm resting during or just after Pencil use
       return;
     }
     this.pointers.set(e.id, { x: e.x, y: e.y });
@@ -65,6 +65,7 @@ export class GestureController {
   }
 
   move(e) {
+    if (e.pointerType === 'pen') this.lastPenT = e.t;
     if (this.ignored.has(e.id)) return;
     const d = this.drawing;
     if (d && d.id === e.id) {
@@ -81,6 +82,7 @@ export class GestureController {
   }
 
   up(e, cancelled) {
+    if (e.pointerType === 'pen') this.lastPenT = e.t;
     if (this.ignored.delete(e.id)) return;
     const d = this.drawing;
     if (d && d.id === e.id) {

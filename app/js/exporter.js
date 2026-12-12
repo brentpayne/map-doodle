@@ -121,7 +121,9 @@ export async function makeThumb(mapView, items) {
   const s = Math.max(480 / canvas.width, 320 / canvas.height);
   const w = canvas.width * s, h = canvas.height * s;
   ctx.drawImage(canvas, (480 - w) / 2, (320 - h) / 2, w, h);
-  return out.toDataURL('image/jpeg', 0.8);
+  const url = out.toDataURL('image/jpeg', 0.8);
+  canvas.width = 0; out.width = 0; // free iOS canvas memory
+  return url;
 }
 
 /** Share a file via the iOS share sheet; returns false if sharing isn't available. */

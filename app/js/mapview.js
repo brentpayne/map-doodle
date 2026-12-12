@@ -64,7 +64,7 @@ export class MapView {
   // ---- Pan / pinch -------------------------------------------------------
   transformStart(points) {
     const map = this.map;
-    map.stop(); // cancel flyTo / zoom animations
+    if (!this.gesture) this.halt(); // cancel flyTo / zoom animations (not on finger-count restarts)
     const c = centroid(points);
     const g = this.gesture || { moved: false };
     g.anchor = map.containerPointToLatLng([c.x, c.y]);
@@ -126,6 +126,13 @@ export class MapView {
     if (Math.abs(snapped - zoom) > 1e-6) {
       map.setZoomAround(L.point(g.last.x, g.last.y), snapped, { animate: false });
     }
+  }
+
+  /** Stop any animation without starting Leaflet's animated zoom snap. */
+  halt() {
+    const m = this.map;
+    if (m.getZoom() % 1) m.setView(m.getCenter(), m.getZoom(), { animate: false });
+    else m.stop();
   }
 
   zoomBy(delta) {

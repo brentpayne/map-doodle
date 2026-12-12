@@ -92,15 +92,22 @@ export class AutoSaver {
     doc.updatedAt = Date.now();
     // Snapshot so later mutations don't race the write.
     const snapshot = { ...doc, items: doc.items.slice(), view: { ...doc.view } };
+    this.write(snapshot);
+    return this.writing;
+  }
+
+  /** Write a snapshot; on failure keep it and retry, even after the editor has moved on. */
+  write(snapshot) {
     this.writing = this.writing.then(() => store.putMap(snapshot)).then(() => {
       this.failures = 0;
+      if (this.failed && this.failed.id === snapshot.id && this.failed.updatedAt <= snapshot.updatedAt) this.failed = null;
     }, (err) => {
-      // Never drop a change: retry, and tell the UI if it keeps failing.
       console.error('save failed', err);
       this.failures = (this.failures || 0) + 1;
       if (this.failures === 2) window.dispatchEvent(new CustomEvent('md-save-failed'));
-      this.schedule(2000);
+      if (!this.failed || this.failed.id !== snapshot.id || this.failed.updatedAt <= snapshot.updatedAt) this.failed = snapshot;
+      clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => { const s = this.failed; if (s) this.write(s); }, 2000);
     });
-    return this.writing;
   }
 }

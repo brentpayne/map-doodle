@@ -66,7 +66,7 @@ export class Editor {
       sticker: btn('stamp', 'Stamp', { 'data-tool': 'sticker' }),
     };
     for (const [t, b] of Object.entries(this.toolBtns)) {
-      b.addEventListener('click', () => { if (t === 'sticker') { this.setTool('sticker'); this.toggleStamps(); } else this.setTool(t); });
+      b.addEventListener('click', () => { if (t === 'sticker') { if (this.tool !== 'sticker') { this.setTool('sticker'); this.stampPop.hidden = false; } else this.toggleStamps(); } else this.setTool(t); });
       tools.append(b);
     }
     this.stampIcon = el('span', { class: 'stamp-current' });
@@ -271,7 +271,7 @@ export class Editor {
     return {
       drawStart: ({ x, y, pointerType }) => {
         const tool = this.tool === 'hand' ? this.lastDrawTool : this.tool; // pencil draws in Move
-        this.mv.map.stop(); // a flyTo in progress would smear the stroke
+        this.mv.halt(); // a flyTo in progress would smear the stroke
         const ll = this.mv.map.containerPointToLatLng([x, y]);
         this.stroke = { tool, z: this.mv.map.getZoom(), pts: [ll], color: this.color, width: this.width, last: { x, y } };
         if (tool === 'pen') {

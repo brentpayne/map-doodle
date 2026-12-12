@@ -188,3 +188,37 @@ test.describe('review fixes', () => {
     expect(s.items[0].color).toBe('#e53935');
   });
 });
+
+test('a pinch whose fingers lift one at a time settles without a late jump', async ({ page }) => {
+  await openApp(page);
+  await setTool(page, 'pen');
+  await pt(page, 'down', 1, 400, 400);
+  await pt(page, 'down', 2, 500, 400);
+  for (let i = 1; i <= 6; i++) { await pt(page, 'move', 1, 400 - i * 7, 400); await pt(page, 'move', 2, 500 + i * 7, 400); await sleep(16); }
+  await pt(page, 'up', 2, 542, 400); // fractional zoom right now
+  for (let i = 1; i <= 5; i++) { await pt(page, 'move', 1, 358 + i * 10, 400 + i * 10); await sleep(16); }
+  await pt(page, 'up', 1, 408, 450);
+  await sleep(50);
+  const a = await state(page);
+  await sleep(500);
+  const b = await state(page);
+  expect(Number.isInteger(b.zoom)).toBe(true);
+  expect(b.zoom).toBe(a.zoom);
+  expect(b.center.lat).toBeCloseTo(a.center.lat, 6);
+  expect(b.center.lng).toBeCloseTo(a.center.lng, 6);
+  expect(b.items).toHaveLength(0);
+});
+
+test('a failed save is retried even after leaving the map', async ({ page }) => {
+  await openApp(page);
+  await setTool(page, 'pen');
+  await page.evaluate(() => {
+    const s = window.__md.store; const real = s.putMap; let fails = 2;
+    window.__fails = 0;
+    s.putMap = (m) => (fails-- > 0 ? (window.__fails++, Promise.reject(new Error('boom'))) : real(m));
+  });
+  await drag(page, { from: [200, 200], to: [500, 300] });
+  await page.click('[data-act="maps"]');
+  await page.waitForFunction(async () => ((await window.__md.store.listMaps())[0].items || []).length === 1, null, { timeout: 10000 });
+  expect(await page.evaluate(() => window.__fails)).toBe(2);
+});
